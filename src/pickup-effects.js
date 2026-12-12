@@ -186,6 +186,7 @@ export function createHarvestMarkers(world, capacity) {
   return (fruits, target, remaining, visible) => {
     let count = 0;
     for (const fruit of fruits) {
+      if (count === flags.length) break; // a board wider than the buffer draws what fits
       if (!fruit.parent || (remaining <= 0 && fruit !== target) || (visible && !visible(fruit))) continue;
       transform.makeTranslation(fruit.position.x, fruit.position.y, fruit.position.z);
       mesh.setMatrixAt(count, transform);

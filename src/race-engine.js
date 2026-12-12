@@ -139,6 +139,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         ...(recipient!==undefined && p.trail.some(point=>point.portalBreak) ? {portalTrail:portalTrailForReconnect(p)} : {}),
         ...(p.knockoutCount ? { knockouts:[p.knockoutSeries,p.knockoutCount] } : {}),
         cd: Math.max(0, Math.ceil((p.readyAt - room.elapsed) / 30)),
+        // The chain ring is drawn by the client, so the chain clock has to come from
+        // here: seconds left, not the count, which the take message already carries.
+        // Ungrouped and unrounded so the arc can drain smoothly between frames.
+        chainLeft: p.chain ? Math.max(0, (p.chainUntil - room.elapsed) * dt) : 0,
       })),
     }, recipient);
   }

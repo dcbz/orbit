@@ -163,6 +163,32 @@ test("Chain Pay pays the chain's size and banks thirds of a segment", t => {
   assert.equal(me.length, roundLength("harvest", 3, 0) + 2);
 });
 
+test("Frames carry the chain clock, because that is all a client has to draw the ring with", t => {
+  const { room, advance, last } = startRoom(t, "harvest", 2);
+  const frame = () => last("frame").players.find(p => p.slot === 0);
+  const self = [...room.state.players.values()].find(p => p.slot === 0);
+  assert.equal(frame().chainLeft, 0, "nobody has linked a fruit yet, so there is nothing to count down");
+
+  const apple = room.state.items.find(item => item.kind === "apple");
+  Object.assign(apple, { x: self.x, y: self.y, z: self.z });
+  advance(1);
+  assert.ok(frame().chainLeft > 5.9 && frame().chainLeft <= 6,
+    `the take opens the six second window: ${frame().chainLeft}`);
+
+  // Nothing else may be within reach, or a second link refreshes the clock and the
+  // drain this is about is never seen. A take moves its own fruit, not the id.
+  for (const item of room.state.items) Object.assign(item, { x: 9999, y: 0, z: 9999 });
+  advance(30);
+  assert.ok(frame().chainLeft > 4.8 && frame().chainLeft < 5.2,
+    `and it counts down in seconds, not whole ticks, so the arc can move smoothly: ${frame().chainLeft}`);
+
+  // A crash clears the chain and leaves the window alone, so the frame has to read
+  // the chain rather than the deadline: five seconds left on a broken chain is none.
+  Object.assign(self, { y: 400, grace: 0 });
+  advance(2);
+  assert.equal(frame().chainLeft, 0, "a crash stops the clock where it stood");
+});
+
 test("Beam bleeds a held rival and keeps half of it", t => {
   for (const mode of [undefined, "deathsnake"]) {
     const { room, advance, last } = startRoom(t, mode, 2);

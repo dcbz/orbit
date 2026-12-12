@@ -587,9 +587,17 @@ function updateSoloBoost(dt) {
 let runTime = 0;
 const chainWindow = 6;
 let chainCount = 0, bestChain = 0, chainExpires = 0, chainGrow = 0; // chainGrow: Boost's part-segment bank
+// The same clock in a room, where the engine owns the chain and says how much of
+// it is left on every frame. Kept separate because solo's chainExpires is wall
+// time and this is the host's tick count, and the two never advance together.
+let raceChainLeft = 0;
 let markedFruit;
 const SOLO_FRUIT_COUNT = 3;
-const drawHarvestMarkers = createHarvestMarkers(world, SOLO_FRUIT_COUNT);
+// Solo lays out three fruit; a room's board is wider - an apple per opening, the
+// standing crops, the ice star and a cinder star for every Beam snake - and both
+// worlds draw from one instanced mesh, so the buffer is sized for the wider board.
+const HARVEST_BOARD = 16;
+const drawHarvestMarkers = createHarvestMarkers(world, HARVEST_BOARD);
 // Public textures live under the deploy base (Pages serves /orbit/), so CSS
 // can't hard-code '/textures/...' — the app injects the URLs as variables.
 const titleTextures=Object.keys(MAPS).map(map=>[`--tex-title-${map}`,`title-${map}`]);
@@ -1595,8 +1603,12 @@ function animate(time) {
   if (moving || blasting || ((animating || defeating) && gameOver) || time-(animate.lastDraw ?? -1000)>=250) {
     const dark = MAPS[currentMap].dark;
     beamLighting.update(dark,bombEffects.flash);
-    drawHarvestMarkers(inPlay && !race?.joined ? fruitMeshes : [], dark ? null : markedFruit,
-      clamp((chainExpires-runTime)/chainWindow, 0, 1), dark ? flashlightReveals : undefined);
+    // One drawing, two clocks: solo counts its own wall time, a room is told how
+    // much chain the engine has left. The meshes are shared already - raceItem
+    // pushes room fruit into the same list solo uses.
+    const chained = race?.joined ? raceChainLeft : Math.max(0, chainExpires - runTime);
+    drawHarvestMarkers(inPlay ? fruitMeshes : [], dark ? null : markedFruit,
+      clamp(chained / chainWindow, 0, 1), dark ? flashlightReveals : undefined);
     if (letterPickups) {
       letterPickups.root.visible=inPlay;
       if (inPlay) letterPickups.update(letterHunt.index,runTime,reducedMotion.matches,dark ? letterRevealed : undefined);
@@ -2040,6 +2052,7 @@ function clearRace() {
   raceBombCooldown=0;
   raceBombQueued=false;
   raceBlastRespawn=false;
+  raceChainLeft=0;
   for(const peer of peers.values())removePeer(peer);
   peers.clear();
   for(const item of raceItems.values())world.remove(item);
@@ -2229,7 +2242,10 @@ race=setupRooms({
   pickup(msg,slot){
     const item=raceItems.get(msg.item.id);
     const chainStep=Math.min(Math.max((msg.chain||0)-1,0),3);
-    if(item)harvestFeedback(msg.collectedAt || item.position,msg.kind,peers.get(msg.slot)?.snake,msg.slot===slot,chainStep);
+    // The cue table is named after the fruit rather than the engine's kind, and the
+    // golden one is "star" on the wire and "starfruit" to the sound: passing the
+    // kind straight through is how eating one in a room ended up silent.
+    if(item)harvestFeedback(msg.collectedAt || item.position,msg.kind === STAR ? 'starfruit' : msg.kind,peers.get(msg.slot)?.snake,msg.slot===slot,chainStep);
     raceItem(msg.item);
     if(msg.slot===slot)showToast(msg.chain>1?msg.chain+'-fruit chain  +'+msg.points:(EFFECTS[msg.kind]?.name || '+'+msg.points));
   },
@@ -2299,6 +2315,7 @@ race=setupRooms({
         raceBombCooldown=p.cd||0;
         raceBombQueued=!!p.bombQueued;
         racePortalCooldown=p.portalCd||0;
+        raceChainLeft=p.chainLeft||0;
       }
     }
     if (QA_RECORD) {
