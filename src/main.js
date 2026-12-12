@@ -1944,7 +1944,7 @@ for(const [i,c] of CLASSES.entries()) {
   label.className='class-option-label';
   const strong=document.createElement('strong');strong.textContent=c.name;
   const small=document.createElement('small');small.textContent=c.blurb;
-  const ab=document.createElement('small');ab.className='class-ability';ab.textContent=c.ability.name+' — '+c.ability.text;
+  const ab=document.createElement('small');ab.className='class-ability';ab.textContent=c.ability.text;
   const lines=[strong,small,ab];
   // Passives are rare, so only classes that actually have one advertise it.
   if(c.passive){const pa=document.createElement('small');pa.className='class-passive';pa.textContent=c.passive.name+' — '+c.passive.text;lines.push(pa);}
