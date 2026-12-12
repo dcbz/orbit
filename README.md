@@ -22,9 +22,11 @@ pedestrian bridge to collect rooftop starfruit.
 
 In solo play, catch another fruit within six seconds to extend your chain. Consecutive catches earn an extra 5, 10, then 15 points. Gold arcs around available fruit show how much time you have left. In Crystal Cavern, fruit only shows its arc in your flashlight beam. Advancing a stage brings a golden starfruit into play. Collect it for 25 extra points. Double also multiplies the bonus.
 
-## Progress and gear
+## Progress and wardrobe
 
-Open **Progress & gear** from the main menu or a paused solo run. Each habitat awards stars when your solo high score reaches 500, 1,000, and 2,000 points. Three stars unlock that habitat’s gear. Defeating patrols with the Beam and Bomber also earns achievements and gear. Your browser saves progress and the gear you equip. Equipped gear appears in solo and multiplayer.
+Open **Progress** from the main menu or a paused solo run. Each habitat awards stars when your solo high score reaches 500, 1,000, and 2,000 points. Three stars unlock that habitat’s gear. Defeating patrols with the Beam and Bomber also earns achievements and gear.
+
+Open **Wardrobe** to try scale colors, headgear, and companions together. Drag the snake to turn it and choose **Save look** to wear the combination in solo and multiplayer. Locked items can be previewed before they’re earned.
 
 **High Society** unlocks the Top Hat & Monocle when you reach 10,000 points in a single solo run in any habitat.
 
@@ -44,7 +46,7 @@ Each solo habitat has a timed **SNAKE** letter hunt. Collect S to start the time
 
 Three stars in After Hours unlock the **Executive Fedora & Tie**. If you previously finished the Cloud Garden hunt, Hazel is already available and you keep Marmalade.
 
-Equip a rider in **Progress & gear → Pets**. Pets ride behind the head alongside your equipped gear in solo and multiplayer.
+Choose a companion in **Wardrobe**. Pets ride behind the head alongside your equipped gear in solo and multiplayer.
 
 ## Controls
 

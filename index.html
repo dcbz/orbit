@@ -17,9 +17,7 @@
           <span>ORBIT<span class="brand-light">SNAKE</span></span>
         </div>
         <div class="top-center"><span class="live-dot"></span><span id="mode">SOLO RUN</span><span class="divider">/</span><span id="map-tag">NEON REEF</span></div>
-        <div class="top-actions"><button class="room-button" data-open-race>Multiplayer</button><button id="maps-toggle" aria-controls="maps" aria-expanded="false">Maps</button>
-          <button id="skins-toggle" aria-controls="skins" aria-expanded="false">Colors</button>
-          <button id="classes-toggle" aria-controls="classes" aria-expanded="false">Classes</button>
+        <div class="top-actions"><button class="room-button" data-open-race>Multiplayer</button><button class="top-map" data-open-maps aria-haspopup="dialog" aria-controls="habitat-dialog">Maps</button>
           <button class="icon-button" id="fullscreen-button" aria-label="Toggle fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
           <button class="icon-button" id="sound-button" data-open-audio aria-label="Audio settings" title="Audio settings"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
           <button class="icon-button" id="pause-button" aria-label="Pause game" title="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
@@ -33,22 +31,6 @@
           <div class="score-line"><span>BEST</span><span id="best">000</span></div>
         </div>
         <div class="length-card glass"><div class="length-icon">↗</div><div><div class="score-caption">LENGTH</div><strong id="length">05</strong><span class="length-unit"> segments</span></div></div>
-        <div class="map-picker" id="maps">
-          <div class="rail-label">Choose habitat</div>
-          <button class="map-option active" data-map="reef"><span class="map-thumb reef-thumb"></span><span><strong>Neon Reef</strong><small>Shallow waters</small></span><span class="map-check" aria-hidden="true">✓</span></button>
-          <button class="map-option" data-map="crystal"><span class="map-thumb crystal-thumb"></span><span><strong>Crystal Cavern</strong><small>Torch-lit darkness</small></span><span class="map-check" aria-hidden="true">✓</span></button>
-          <button class="map-option" data-map="garden"><span class="map-thumb garden-thumb"></span><span><strong>Cloud Garden</strong><small>Sunlit canopy</small></span><span class="map-check" aria-hidden="true">✓</span></button>
-          <button class="map-option" data-map="ice"><span class="map-thumb ice-thumb"></span><span><strong>Frost Igloo</strong><small>Snow forts · Pine groves</small></span><span class="map-check" aria-hidden="true">✓</span></button>
-          <button class="map-option" data-map="city"><span class="map-thumb city-thumb"></span><span><strong>After Hours</strong><small>Traffic · Alley cats</small></span><span class="map-check" aria-hidden="true">✓</span></button>
-        </div>
-        <div class="skin-picker" id="skins">
-          <div class="rail-label">Snake color</div>
-          <div id="snake-skins"></div>
-        </div>
-        <div class="class-picker" id="classes">
-          <div class="rail-label">Snake class</div>
-          <div id="snake-classes"></div>
-        </div>
       </aside>
 
       <aside id="letter-hunt" class="glass" aria-label="Solo letter hunt" hidden>
@@ -70,17 +52,76 @@
           <p>Collect fruit to grow your snake.</p>
           <div id="run-rating" class="run-rating" hidden></div>
           <div class="menu-actions">
-            <button id="resume-button" class="primary-button">Start run →</button>
+            <button id="resume-button" class="primary-button">Play solo</button>
             <button id="menu-button" class="room-button" hidden><span>←</span> Main menu</button>
             <button class="room-button menu-race" data-open-race>Multiplayer</button>
           </div>
+          <div class="launch-options" aria-label="Run setup">
+            <button class="launch-option" id="maps-toggle" data-open-maps aria-haspopup="dialog" aria-controls="habitat-dialog"><span class="map-thumb reef-thumb" id="launch-habitat-thumb" aria-hidden="true"></span><span class="launch-label"><small>Habitat</small><strong id="launch-habitat">Neon Reef</strong></span><span class="launch-arrow" aria-hidden="true">›</span></button>
+            <button class="launch-option" id="classes-toggle" aria-haspopup="dialog" aria-controls="class-dialog"><span class="launch-class-icon" aria-hidden="true">↗</span><span class="launch-label"><small>Class</small><strong id="launch-class">Boost</strong></span><span class="launch-arrow" aria-hidden="true">›</span></button>
+            <button class="launch-option" data-open-wardrobe aria-haspopup="dialog" aria-controls="wardrobe-dialog"><span id="launch-swatch" class="skin-swatch" aria-hidden="true"></span><span class="launch-label"><small>Wardrobe</small><strong id="launch-look">Classic</strong></span><span class="launch-arrow" aria-hidden="true">›</span></button>
+          </div>
           <div class="menu-links">
-            <button class="audio-link" id="open-progress">Progress &amp; gear</button>
+            <button class="audio-link menu-wardrobe" data-open-wardrobe aria-haspopup="dialog" aria-controls="wardrobe-dialog">Wardrobe</button>
+            <button class="audio-link" id="open-progress" aria-haspopup="dialog" aria-controls="progress-dialog">Progress</button>
             <button class="audio-link" data-open-audio>Audio settings</button>
           </div>
         </section>
       </div>
 
+      <dialog id="habitat-dialog" class="selection-dialog" aria-labelledby="habitat-heading">
+        <div class="selection-header"><h2 id="habitat-heading">Choose a habitat</h2><form method="dialog"><button class="dialog-close" aria-label="Close habitats" autofocus>×</button></form></div>
+        <div class="map-picker" id="maps">
+          <button class="map-option active" data-map="reef"><span class="map-thumb reef-thumb"></span><span><strong>Neon Reef</strong><small>Shallow waters</small></span><span class="map-check" aria-hidden="true">✓</span></button>
+          <button class="map-option" data-map="crystal"><span class="map-thumb crystal-thumb"></span><span><strong>Crystal Cavern</strong><small>Torch-lit darkness</small></span><span class="map-check" aria-hidden="true">✓</span></button>
+          <button class="map-option" data-map="garden"><span class="map-thumb garden-thumb"></span><span><strong>Cloud Garden</strong><small>Sunlit canopy</small></span><span class="map-check" aria-hidden="true">✓</span></button>
+          <button class="map-option" data-map="ice"><span class="map-thumb ice-thumb"></span><span><strong>Frost Igloo</strong><small>Snow forts · Pine groves</small></span><span class="map-check" aria-hidden="true">✓</span></button>
+          <button class="map-option" data-map="city"><span class="map-thumb city-thumb"></span><span><strong>After Hours</strong><small>Traffic · Alley cats</small></span><span class="map-check" aria-hidden="true">✓</span></button>
+        </div>
+      </dialog>
+      <dialog id="class-dialog" class="selection-dialog" aria-labelledby="class-heading">
+        <div class="selection-header"><h2 id="class-heading">Choose a class</h2><form method="dialog"><button class="dialog-close" aria-label="Close classes" autofocus>×</button></form></div>
+        <div class="class-picker" id="snake-classes"></div>
+      </dialog>
+      <dialog id="wardrobe-dialog" aria-labelledby="wardrobe-heading">
+        <header class="wardrobe-header">
+          <h2 id="wardrobe-heading">Wardrobe</h2>
+          <form method="dialog"><button class="dialog-close" aria-label="Close wardrobe" autofocus>×</button></form>
+        </header>
+        <div class="wardrobe-workbench">
+          <div class="wardrobe-preview-panel">
+            <div class="wardrobe-stage">
+              <canvas id="wardrobe-preview" width="640" height="420" aria-label="3D preview of your snake color, headgear and companion" aria-describedby="wardrobe-preview-hint"></canvas>
+            </div>
+            <div class="wardrobe-preview-controls">
+              <span id="wardrobe-preview-hint">Drag to rotate</span>
+              <div class="wardrobe-rotation" aria-label="Rotate snake preview">
+                <button type="button" data-turn="-1" aria-label="Rotate left">↺</button>
+                <button type="button" data-turn="1" aria-label="Rotate right">↻</button>
+              </div>
+            </div>
+          </div>
+          <div class="wardrobe-options">
+            <section aria-labelledby="wardrobe-colors-title">
+              <div class="wardrobe-section-heading"><h3 id="wardrobe-colors-title">Scale color</h3></div>
+              <div class="wardrobe-colors" id="wardrobe-colors"></div>
+            </section>
+            <section aria-labelledby="wardrobe-gear-title">
+              <div class="wardrobe-section-heading"><h3 id="wardrobe-gear-title">Headgear</h3><small id="wardrobe-gear-hint" aria-live="polite"></small></div>
+              <div class="wardrobe-items" id="wardrobe-gear"></div>
+            </section>
+            <section aria-labelledby="wardrobe-pets-title">
+              <div class="wardrobe-section-heading"><h3 id="wardrobe-pets-title">Companion</h3><small id="wardrobe-pet-hint" aria-live="polite"></small></div>
+              <div class="wardrobe-items" id="wardrobe-pets"></div>
+            </section>
+          </div>
+        </div>
+        <footer class="wardrobe-footer">
+          <span id="wardrobe-status" role="status"></span>
+          <button type="button" class="wardrobe-reset" id="wardrobe-reset">Reset</button>
+          <button type="button" class="primary-button" id="wardrobe-save">Save look</button>
+        </footer>
+      </dialog>
       <dialog id="audio-mixer" aria-labelledby="audio-heading">
         <h2 id="audio-heading">Audio settings</h2>
         <label for="volume-music">Music <output id="value-music" for="volume-music"></output></label>
@@ -91,37 +132,18 @@
       </dialog>
       <dialog id="progress-dialog" aria-labelledby="progress-heading">
         <div class="progress-header">
-          <h2 id="progress-heading">Progress &amp; gear</h2>
-          <form method="dialog"><button class="progress-done" autofocus>Done</button></form>
+          <h2 id="progress-heading">Progress</h2>
+          <div class="progress-header-actions">
+            <button type="button" class="progress-done" data-open-wardrobe aria-haspopup="dialog" aria-controls="wardrobe-dialog">Wardrobe</button>
+            <form method="dialog"><button class="progress-done" autofocus>Done</button></form>
+          </div>
         </div>
         <nav class="progress-tabs" aria-label="Progress views">
           <button type="button" data-progress-tab="habitats" aria-pressed="true">Habitats</button>
           <button type="button" data-progress-tab="achievements" aria-pressed="false">Achievements</button>
-          <button type="button" data-progress-tab="gear" aria-pressed="false">Gear</button>
-          <button type="button" data-progress-tab="pets" aria-pressed="false">Pets</button>
         </nav>
         <section class="progress-grid" id="progress-habitats" aria-label="Solo habitat ratings"></section>
         <section class="progress-grid" id="progress-achievements" aria-label="Achievements" hidden></section>
-        <section id="progress-gear" aria-label="Cosmetic wardrobe" hidden>
-          <div class="gear-preview">
-            <canvas id="gear-preview" width="512" height="256" aria-label="Preview of selected snake gear"></canvas>
-            <div class="gear-preview-label">
-              <div><strong id="gear-name"></strong><small id="gear-requirement"></small></div>
-              <button class="progress-done" type="button" id="gear-equip">Equip</button>
-            </div>
-          </div>
-          <div id="gear-options" class="gear-options"></div>
-        </section>
-        <section id="progress-pets" aria-label="Riding pets" hidden>
-          <div class="gear-preview">
-            <canvas id="pet-preview" width="512" height="256" aria-label="Preview of selected pet riding the snake"></canvas>
-            <div class="gear-preview-label">
-              <div><strong id="pet-name"></strong><small id="pet-requirement"></small></div>
-              <button class="progress-done" type="button" id="pet-equip">Equip</button>
-            </div>
-          </div>
-          <div id="pet-options" class="gear-options"></div>
-        </section>
       </dialog>
       <div id="standings" hidden aria-label="Live standings"></div>
       <div id="active-power" hidden></div>
@@ -132,6 +154,7 @@
         <section id="race-profile">
           <label for="racer-name">Display name <small>required — other racers see this</small></label>
           <input id="racer-name" maxlength="16" autocomplete="off" placeholder="Your name">
+          <button type="button" class="race-wardrobe" data-open-wardrobe aria-haspopup="dialog" aria-controls="wardrobe-dialog">Edit appearance <span aria-hidden="true">›</span></button>
         </section>
         <section id="race-entry">
           <fieldset id="room-modes"><legend>Host a game</legend>

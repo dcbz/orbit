@@ -44,6 +44,7 @@ import { createProgressMenu } from './progress-menu.js';
 import { equipHeadCosmetic } from './snake-cosmetics.js';
 import { createPetRider } from './snake-pets.js';
 import { createWardrobePreview } from './wardrobe-preview.js';
+import { createWardrobe, skinName, skinSwatch } from './wardrobe.js';
 import { createLetterHunt, createLetterRoute, LETTER_HUNTS, SNAKE_LETTERS } from './letter-hunt.js';
 import { createLetterPickups } from './letter-pickups.js';
 import { createRenderQuality } from './render-quality.js';
@@ -401,7 +402,13 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
   for (const part of starfruit.children) part.material.emissiveIntensity = data.dark ? 0 : 1;
 
   document.querySelector('#map-tag').textContent = data.tag;
-  document.querySelectorAll('.map-option[data-map]').forEach(button => button.classList.toggle('active', button.dataset.map === key));
+  document.querySelector('#launch-habitat').textContent=data.title;
+  document.querySelector('#launch-habitat-thumb').className='map-thumb '+key+'-thumb';
+  for (const button of document.querySelectorAll('.map-option[data-map]')) {
+    const selected=button.dataset.map===key;
+    button.classList.toggle('active',selected);
+    button.setAttribute('aria-pressed',String(selected));
+  }
   obstacleMeshes = blockers;
   bubbleVents.setVents(vents);
   const dummy = new THREE.Object3D();
@@ -794,8 +801,6 @@ function setPaused(value) {
   paused = value;
   if (!paused) {
     delete document.querySelector('#app').dataset.screen;
-    // Leaving the title screen closes any half-open picker panel with it.
-    document.querySelector('#app').classList.remove('choosing-map', 'choosing-skin', 'choosing-class');
   }
   if (paused) {
     releaseAbility();
@@ -1603,7 +1608,7 @@ function animate(time) {
 // Steering is keyboard (WASD/arrows) and touch joystick only: mouse aiming
 // drifted with incidental pointer moves and fought the keys on hybrids.
 window.addEventListener('keydown', e => {
-  if(mixer.open || document.querySelector('#race-dialog').open || document.querySelector('#progress-dialog').open || e.target.tagName==='INPUT')return;
+  if(document.querySelector('dialog[open]') || e.target.tagName==='INPUT')return;
   const key = e.key.toLowerCase();
   if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(key)) e.preventDefault();
   keyboard.add(key);
@@ -1649,16 +1654,13 @@ for (const ev of ['pointerup','pointercancel','lostpointercapture'])
 document.querySelector('#pause-button').addEventListener('click', () => setPaused(!paused));
 document.querySelector('#resume-button').addEventListener('click', () => {sound.unlock(); sound.cue('start');gameOver ? resetGame() : setPaused(false);});
 document.querySelector('#menu-button').addEventListener('click', () => {
-  // Back to the title screen, where colours and classes are chosen.
   resetGame();
-  const app = document.querySelector('#app');
-  app.dataset.screen = 'title';
-  setPaused(true); // pauses on the title screen, so the card keeps its own buttons
-  app.classList.remove('choosing-map', 'choosing-skin', 'choosing-class');
+  document.querySelector('#app').dataset.screen='title';
+  setPaused(true);
   document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
   document.querySelector('.message-card h1').textContent = 'Orbit Snake';
   document.querySelector('.message-card p').textContent = habitatIntro();
-  document.querySelector('#resume-button').textContent = 'Start run →';
+  document.querySelector('#resume-button').textContent = 'Play solo';
 });
 document.querySelector('#restart-button').addEventListener('click', resetGame);
 
@@ -1702,26 +1704,28 @@ for(const key of ['music','effects']){
   });
   if(key==='effects')slider.addEventListener('change',()=>sound.cue('apple'));
 }
-const panelToggles={map:document.querySelector('#maps-toggle'),skin:document.querySelector('#skins-toggle'),class:document.querySelector('#classes-toggle')};
-function togglePanel(panel){
-  const app=document.querySelector('#app');
-  const open=!app.classList.contains('choosing-'+panel);
-  app.classList.remove('choosing-map','choosing-skin','choosing-class'); // one panel at a time, like tabs
-  if(open)app.classList.add('choosing-'+panel);
-  for(const key of ['map','skin','class'])panelToggles[key].setAttribute('aria-expanded',String(open&&key===panel));
-  if(open&&!paused)setPaused(true);
+const habitatDialog=document.querySelector('#habitat-dialog'), classDialog=document.querySelector('#class-dialog');
+function pauseForMenu() {
+  keyboard.clear();releaseJoy();releaseAbility();
+  if (!race?.joined && !paused && !gameOver) setPaused(true);
 }
-panelToggles.map.addEventListener('click',()=>togglePanel('map'));
-panelToggles.skin.addEventListener('click',()=>togglePanel('skin'));
-panelToggles.class.addEventListener('click',()=>togglePanel('class'));
+for (const button of document.querySelectorAll('[data-open-maps]')) button.addEventListener('click',()=>{
+  pauseForMenu();
+  habitatDialog.showModal();
+  habitatDialog.querySelector('.map-option.active')?.focus();
+});
+document.querySelector('#classes-toggle').addEventListener('click',()=>{
+  pauseForMenu();
+  classDialog.showModal();
+  classDialog.querySelector('.class-option.active')?.focus();
+});
 function habitatIntro() {
   if (currentMap==='city') return 'Weave through alleys, dive between cars, or climb to the rooftops for starfruit. Watch for cats crouching before they pounce.';
   return currentMap === 'crystal' ? 'Sweep your flashlight through the cavern to find fruit. Bats start patrolling after three catches.'
     : `Collect the fruit. After three catches, angry ${MAPS[currentMap].enemy.name} start patrolling the harvest.`;
 }
-document.querySelectorAll('.map-option').forEach(button => button.addEventListener('click', () => {
-  document.querySelector('#app').classList.remove('choosing-map');
-  document.querySelector('#maps-toggle').setAttribute('aria-expanded', 'false');
+document.querySelectorAll('.map-option[data-map]').forEach(button => button.addEventListener('click', () => {
+  habitatDialog.close();
   if (button.dataset.map === currentMap) return;
   currentMap = button.dataset.map;
   if (paused && !gameOver && !fruitEaten && !score) {
@@ -1766,7 +1770,8 @@ function swapHeadSkin(root,before,after) {
 // vertex-colored scales, index n wears RACERS[n-1]'s tint in solo and in
 // multiplayer alike. Race renderings read the room roster (raceProfiles),
 // which falls back to the old slot colors so older clients keep working.
-let soloSkin=Math.min(Math.max(0,Number(localStorage.getItem('orbitSnakeSkin'))||0),SKINS.length-1);
+let soloSkin=Number(localStorage.getItem('orbitSnakeSkin'));
+if (!Number.isInteger(soloSkin) || soloSkin<0 || soloSkin>=SKINS.length) soloSkin=0;
 // Class is identity too: its stats only run in solo physics (race motion is
 // simulated by the engine), and its ability fires solo locally or over the
 // wire in a room. Timers ride runTime, the solo game clock.
@@ -1791,12 +1796,17 @@ function applySoloPet(id) {
   updateSnakeBody();
 }
 let wardrobePreview;
-const progressMenu=createProgressMenu(progression,MAPS,(kind,id)=>{
-  if (kind==='pet') applySoloPet(id);
-  else applySoloCosmetic(id);
-},(canvas,kind,id)=>{
-  wardrobePreview??=createWardrobePreview(renderer,canvas.width,canvas.height,headMaterial);
-  wardrobePreview(canvas,kind,id,progression.equipped);
+const wardrobe=createWardrobe(progression,MAPS,()=>soloSkin,saveLook,(canvas,look,angle)=>{
+  if (!wardrobePreview) {
+    if (MOBILE) {canvas.width=448;canvas.height=294;}
+    wardrobePreview=createWardrobePreview(renderer,canvas,headMaterial,bodyMaterial,
+      (material,skin,head)=>racerSkin(material,skin,head,false));
+  }
+  wardrobePreview(look,angle);
+},pauseForMenu);
+const progressMenu=createProgressMenu(progression,MAPS,()=>{
+  applyAppearance(false);
+  wardrobe.refresh();
 });
 applySoloCosmetic(progression.equipped);
 applySoloPet(progression.equippedPet);
@@ -1820,30 +1830,36 @@ function applySoloSkin() {
   swapHeadSkin(headRoot,headMaterial,soloHeadSkin);
   bodyMesh.material=soloBodySkin;
 }
-function syncSkins(){
-  document.querySelectorAll('.skin-option').forEach(b=>b.classList.toggle('active',Number(b.dataset.skin)===soloSkin));
+function syncLook() {
+  document.querySelector('#launch-look').textContent=skinName(soloSkin);
+  document.querySelector('#launch-swatch').style.setProperty('--swatch',skinSwatch(soloSkin));
 }
-function setSoloSkin(i){
-  soloSkin=i;localStorage.setItem('orbitSnakeSkin',String(i));syncSkins();
-  // In a room the change only takes effect between matches: it rides to the
-  // host as a profile update, and the roster echo re-skins when not playing.
-  if(race?.joined) race.shareProfile(); else applySoloSkin();
+function applyAppearance(colorChanged=true) {
+  if (race?.joined) race.shareProfile();
+  else {
+    if (colorChanged) applySoloSkin();
+    applySoloCosmetic(progression.equipped);
+    applySoloPet(progression.equippedPet);
+  }
 }
-const skinRow=document.querySelector('#snake-skins');
-for(const [i,racer] of SKINS.entries()) {
-  const option=document.createElement('button');
-  option.className='map-option skin-option';option.dataset.skin=i;
-  const thumb=document.createElement('span');
-  thumb.className='map-thumb skin-thumb'+(racer?'':' classic-thumb');
-  if(racer)thumb.style.background='#'+racer.color.toString(16).padStart(6,'0');
-  const strong=document.createElement('strong');strong.textContent=racer?racer.name:'Classic';
-  const small=document.createElement('small');small.textContent=racer?'Multiplayer color':'Default scales';
-  const label=document.createElement('span');label.append(strong,small);
-  const check=document.createElement('span');check.className='map-check';check.setAttribute('aria-hidden','true');check.textContent='✓';
-  option.append(thumb,label,check);
-  option.addEventListener('click',()=>setSoloSkin(i));
-  skinRow.append(option);
+function saveLook(index) {
+  const colorChanged=soloSkin!==index;
+  if (colorChanged) {
+    soloSkin=index;
+    localStorage.setItem('orbitSnakeSkin',String(index));
+  }
+  syncLook();
+  applyAppearance(colorChanged);
 }
+window.addEventListener('storage',event=>{
+  if (event.key!=='orbitSnakeSkin') return;
+  const index=Number(event.newValue);
+  if (!Number.isInteger(index) || index<0 || index>=SKINS.length || index===soloSkin) return;
+  soloSkin=index;
+  syncLook();
+  applyAppearance();
+  wardrobe.refresh();
+});
 const nameField=document.querySelector('#racer-name');
 nameField.value=profileName;
 nameField.addEventListener('input',()=>{
@@ -1851,14 +1867,15 @@ nameField.addEventListener('input',()=>{
   localStorage.setItem('orbitRacerName',nameField.value.slice(0,16));
   if(race?.joined) race.shareProfile();
 });
-syncSkins();
+syncLook();
 if(soloSkin) applySoloSkin();
-// Colour and class live on the main menu only: the topbar toggles appear on
-// the title screen, and a room just carries whatever profile you left with.
-// Solo physics read them live; in a room it rides along as a profile update,
-// and only the engine (host or server) applies the numbers.
 function syncClasses(){
-  document.querySelectorAll('.class-option').forEach(b=>b.classList.toggle('active',Number(b.dataset.cls)===soloClass));
+  for (const button of document.querySelectorAll('.class-option')) {
+    const selected=Number(button.dataset.cls)===soloClass;
+    button.classList.toggle('active',selected);
+    button.setAttribute('aria-pressed',String(selected));
+  }
+  document.querySelector('#launch-class').textContent=classAt(soloClass).name;
   // The bottom-bar hint and the pill follow whichever key the chosen class uses.
   const ab = classAt(soloClass).ability;
   const shot=ab.id==='portal'?'fire a portal':'drop a bomb';
@@ -1888,7 +1905,7 @@ for(const [i,c] of CLASSES.entries()) {
   label.append(...lines);
   const check=document.createElement('span');check.className='map-check';check.setAttribute('aria-hidden','true');check.textContent='✓';
   option.append(label,check);
-  option.addEventListener('click',()=>setSoloClass(i));
+  option.addEventListener('click',()=>{setSoloClass(i);classDialog.close();});
   classRow.append(option);
 }
 const abilityPill=document.querySelector('#ability-pill');
@@ -2077,7 +2094,7 @@ function drawRace(dt) {
   chase(dt);updateBearing(dt);
 }
 race=setupRooms({
-  pause(){keyboard.clear();releaseJoy();releaseAbility();if(!race?.joined && !paused && !gameOver)setPaused(true);},
+  pause:pauseForMenu,
   map:()=>currentMap,
   layoutSeed:()=>layoutSeed,
   input:()=>mixer.open?[0,0,0]:[...axes(), abilityHeld()?1:0], // live axis read for timer-driven steer packets
@@ -2110,7 +2127,7 @@ race=setupRooms({
     }
     raceBeam=0;
   },
-  start(mode){sound.cue('start');clearRace();soloEffect=null;setScore(0);runTime=0;effectHud(null,0);reskinRace();raceBoost=0;raceBeam=0;boostOn=false;beamOn=false;soloBeam.reset();showToast((mode==='deathsnake'?'Survive the first crash':'First to 100')+' · '+nameOf(mySlot));},
+  start(mode){wardrobe.close();sound.cue('start');clearRace();soloEffect=null;setScore(0);runTime=0;effectHud(null,0);reskinRace();raceBoost=0;raceBeam=0;boostOn=false;beamOn=false;soloBeam.reset();showToast((mode==='deathsnake'?'Survive the first crash':'First to 100')+' · '+nameOf(mySlot));},
   members(slots){ for(const [slot,peer] of peers)if(!slots.includes(slot)){removePeer(peer);peers.delete(slot);}},
   profiles(entries,apply){
     for(const entry of entries)if(Number.isInteger(entry?.slot))raceProfiles.set(entry.slot,entry);
@@ -2275,5 +2292,5 @@ if (!new URLSearchParams(location.search).get('run')) {
 document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
 document.querySelector('.message-card h1').textContent = 'Orbit Snake';
 document.querySelector('.message-card p').textContent = habitatIntro();
-document.querySelector('#resume-button').textContent = 'Start run →';
+document.querySelector('#resume-button').textContent = 'Play solo';
 animate(0);

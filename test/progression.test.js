@@ -36,6 +36,19 @@ test("every habitat rates solo runs at 500, 1,000, and 2,000 points",()=>{
   }
 });
 
+test("a wardrobe look saves both slots together and rejects a locked preview",()=>{
+  const storage=memoryStorage(), progress=createProgression(storage);
+  progress.recordScore('reef',2000);
+  progress.recordLetterHunt('city',12000);
+  assert.equal(progress.equipLook('dive-kit','kitten'),true);
+  assert.equal(progress.equipLook(null,'penguin'),false);
+  assert.equal(progress.equipLook('arctic-hood',null),false);
+  const saved=createProgression(storage);
+  assert.deepEqual([saved.equipped,saved.equippedPet],['dive-kit','kitten']);
+  assert.equal(saved.equipLook(null,null),true);
+  assert.deepEqual([saved.equipped,saved.equippedPet],[null,null]);
+});
+
 test("High Society counts one solo score, awards the hat once, and keeps it across reloads",()=>{
   const storage=memoryStorage([["orbitSnakeBest","12000"]]);
   const progress=createProgression(storage);

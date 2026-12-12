@@ -152,6 +152,14 @@ export function createProgression(storage) {
       save();
       return true;
     },
+    equipLook(gear,pet) {
+      reload();
+      if (!unlocked(data,gear) || !petUnlocked(data,pet)) return false;
+      data.equipped=gear;
+      data.equippedPet=pet;
+      save();
+      return true;
+    },
     recordLetterHunt(map,time) {
       if (!Object.hasOwn(LETTER_HUNTS,map) || !count(time) || time>LETTER_HUNTS[map].time*1000) return null;
       reload();
