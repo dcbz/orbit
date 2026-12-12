@@ -26,6 +26,8 @@ In solo play, catch another fruit within six seconds to extend your chain. Conse
 
 Open **Progress** from the main menu or a paused solo run. Each habitat awards stars when your solo high score reaches 500, 1,000, and 2,000 points. Three stars unlock that habitat’s gear. Defeating patrols with the Beam and Bomber also earns achievements and gear.
 
+Each class earns **Specialist** at 2,000 points and **Master** at 5,000 in a single solo run on any habitat. **Progress → Achievements** shows the highest score for each class.
+
 Open **Wardrobe** to try scale colors, headgear, and companions together. Drag the snake to turn it and choose **Save look** to wear the combination in solo and multiplayer. Locked items can be previewed before they’re earned.
 
 **High Society** unlocks the Top Hat & Monocle when you reach 10,000 points in a single solo run in any habitat.

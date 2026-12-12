@@ -1,4 +1,5 @@
 import { LETTER_HUNTS } from './letter-hunt.js';
+import { CLASSES } from './race-rules.js';
 
 export const PROGRESS_KEY = "orbitSnakeProgress";
 
@@ -34,6 +35,10 @@ export const ACHIEVEMENTS = [
   { id:"blast-specialist", name:"Blast Specialist", weapon:"bomb", target:10, reward:"blast-goggles" },
 ];
 export const SOLO_SCORE_ACHIEVEMENT = { id:"high-society", name:"High Society", target:10000, reward:"top-hat" };
+const classScoreTiers=[{rank:'Specialist',target:2000},{rank:'Master',target:5000}];
+export const CLASS_SCORE_ACHIEVEMENTS=Object.fromEntries(CLASSES.map(({name,ability:{id}})=>[
+  id,classScoreTiers.map(({rank,target})=>({id:`${id}-score-${target}`,name:`${name} ${rank}`,rank,target})),
+]));
 export const ALL_STAR_ACHIEVEMENT = { id:"grand-tour", name:"Grand Tour", target:maps.length, pet:"penguin" };
 export const MULTIPLAYER_ACHIEVEMENT = { id:"pirate-captain", name:"Pirate Captain", target:10, reward:"pirate-hat" };
 
@@ -48,6 +53,7 @@ export const PETS = {
 const previousHuntPets = { reef:"seal-pup", crystal:"kitten" };
 
 const weapons = [...new Set(ACHIEVEMENTS.map(entry=>entry.weapon))];
+const scoringClasses=Object.keys(CLASS_SCORE_ACHIEVEMENTS);
 const bestSoloScore = data=>Math.max(...maps.map(map=>data.best[map]));
 const threeStarCount = best=>maps.filter(map=>starsForScore(map,best[map])===3).length;
 const count = value => Number.isSafeInteger(value) && value > 0 ? value : 0;
@@ -94,6 +100,7 @@ function normalize(raw) {
   if (gardenKitten && !legacyHuntPets.includes("kitten")) legacyHuntPets.push("kitten");
   const data = {
     best,
+    classBest:Object.fromEntries(scoringClasses.map(id=>[id,count(raw?.classBest?.[id])])),
     legacyHabitatRewards,
     defeats:Object.fromEntries(weapons.map(weapon=>[weapon,count(raw?.defeats?.[weapon])])),
     knockouts:count(raw?.knockouts),
@@ -132,6 +139,7 @@ export function createProgression(storage) {
     letterTime:map=>Object.hasOwn(data.letterTimes,map) ? data.letterTimes[map] : 0,
     isPetUnlocked:id=>petUnlocked(data,id),
     best:map=>Object.hasOwn(data.best,map) ? data.best[map] : 0,
+    bestForClass:id=>Object.hasOwn(data.classBest,id) ? data.classBest[id] : 0,
     get soloBest() { return bestSoloScore(data); },
     get threeStarHabitats() { return threeStarCount(data.best); },
     defeats:weapon=>Object.hasOwn(data.defeats,weapon) ? data.defeats[weapon] : 0,
@@ -170,24 +178,30 @@ export function createProgression(storage) {
       save();
       return {pet:unlocked ? null : pet};
     },
-    recordScore(map, score) {
+    recordScore(map, score, classId) {
       if (!Object.hasOwn(ARENA_RATINGS,map) || !count(score)) return null;
       reload();
       const before=data.best[map];
-      if (score<=before) return null;
+      const classBefore=data.classBest[classId];
+      const improvesClass=Object.hasOwn(data.classBest,classId) && score>classBefore;
+      if (score<=before && !improvesClass) return null;
       const achievement=score>=SOLO_SCORE_ACHIEVEMENT.target && bestSoloScore(data)<SOLO_SCORE_ACHIEVEMENT.target
         ? SOLO_SCORE_ACHIEVEMENT : null;
-      const stars=starsForScore(map,score), previousStars=starsForScore(map,before);
-      data.best[map]=score;
+      data.best[map]=Math.max(before,score);
+      const stars=starsForScore(map,data.best[map]), previousStars=starsForScore(map,before);
       const pet=!data.grandTourEarned && stars===3 && previousStars<3
         && threeStarCount(data.best)===ALL_STAR_ACHIEVEMENT.target ? ALL_STAR_ACHIEVEMENT.pet : null;
       if (pet) data.grandTourEarned=true;
+      const classAchievements=improvesClass ? CLASS_SCORE_ACHIEVEMENTS[classId]
+        .filter(({target})=>classBefore<target && score>=target) : [];
+      if (improvesClass) data.classBest[classId]=score;
       save();
       const rating=stars!==previousStars
         ? { stars, reward:stars===3 && !data.legacyHabitatRewards.includes(map) ? ARENA_RATINGS[map].reward : null }
         : null;
-      if (!achievement && !pet) return rating;
-      return {...rating,...(achievement && {achievement}),...(pet && {pet})};
+      if (!achievement && !pet && !classAchievements.length) return rating;
+      return {...rating,...(achievement && {achievement}),...(pet && {pet}),
+        ...(classAchievements.length && {classAchievements})};
     },
     recordDefeats(weapon, amount=1) {
       if (!weapons.includes(weapon) || !count(amount)) return [];

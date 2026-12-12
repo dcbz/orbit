@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ACHIEVEMENTS, ALL_STAR_ACHIEVEMENT, ARENA_RATINGS, MULTIPLAYER_ACHIEVEMENT, PROGRESS_KEY,
+import { ACHIEVEMENTS, ALL_STAR_ACHIEVEMENT, ARENA_RATINGS, CLASS_SCORE_ACHIEVEMENTS, MULTIPLAYER_ACHIEVEMENT, PROGRESS_KEY,
   SOLO_SCORE_ACHIEVEMENT, createProgression, starsForScore } from "../src/progression.js";
 import { createRace } from "../src/race-engine.js";
 
@@ -34,6 +34,39 @@ test("every habitat rates solo runs at 500, 1,000, and 2,000 points",()=>{
   for (const map of Object.keys(ARENA_RATINGS)) {
     assert.deepEqual([499,500,999,1000,1999,2000].map(score=>starsForScore(map,score)),[0,1,1,2,2,3]);
   }
+});
+
+test("class milestones use a single-run best across habitats and award each tier once",()=>{
+  const storage=memoryStorage([[PROGRESS_KEY,JSON.stringify({best:{reef:8500}})]]);
+  const progress=createProgression(storage);
+  for (const [id,milestones] of Object.entries(CLASS_SCORE_ACHIEVEMENTS)) {
+    const [specialist,master]=milestones;
+    assert.deepEqual(milestones.map(({target})=>target),[2000,5000]);
+    assert.equal(progress.bestForClass(id),0);
+    assert.equal(progress.recordScore('reef',1999,id),null);
+    assert.equal(progress.bestForClass(id),1999);
+    assert.deepEqual(progress.recordScore('reef',2000,id),{classAchievements:[specialist]});
+    assert.equal(progress.recordScore('reef',2000,id),null);
+    const result=progress.recordScore('city',5000,id);
+    assert.deepEqual(result.classAchievements,[master]);
+    assert.equal(progress.recordScore('reef',4900,id),null);
+  }
+  const saved=createProgression(storage);
+  assert.deepEqual(Object.keys(CLASS_SCORE_ACHIEVEMENTS).map(saved.bestForClass),[5000,5000,5000,5000]);
+  assert.equal(saved.best('reef'),8500);
+});
+
+test("class scoring can unlock both tiers together without changing classless records",()=>{
+  const progress=createProgression(memoryStorage());
+  assert.deepEqual(progress.recordScore('reef',5100,'portal'),{
+    stars:3,reward:'dive-kit',classAchievements:CLASS_SCORE_ACHIEVEMENTS.portal,
+  });
+  assert.equal(progress.bestForClass('boost'),0);
+  assert.equal(progress.recordScore('unknown',9000,'beam'),null);
+  assert.equal(progress.recordScore('reef',-400,'beam'),null);
+  assert.deepEqual(progress.recordScore('city',6400,'__proto__'),{stars:3,reward:'business-suit'});
+  assert.equal(progress.bestForClass('__proto__'),0);
+  assert.equal(progress.bestForClass('beam'),0);
 });
 
 test("a wardrobe look saves both slots together and rejects a locked preview",()=>{

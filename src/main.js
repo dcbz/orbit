@@ -1240,15 +1240,21 @@ function defeatPatrol(mine, direction) {
 function rateSoloScore() {
   if (race?.joined || PREVIEW_RUN) return;
   runPeak=Math.max(runPeak,score);
-  const rating=progression.recordScore(currentMap,score);
+  const rating=progression.recordScore(currentMap,score,classAt(soloClass).ability.id);
   if (!rating) return;
-  const {stars,reward,achievement,pet}=rating;
+  const {stars,reward,achievement,pet,classAchievements}=rating;
   if (stars) progressMenu.syncRatings();
   const rewards=[reward,achievement?.reward].filter(Boolean).map(id=>COSMETICS[id].name);
   if (pet) rewards.unshift(PETS[pet].name);
-  const title=pet ? ALL_STAR_ACHIEVEMENT.name : achievement?.name ?? MAPS[currentMap].title+' · '+stars+(stars===1?' star':' stars');
-  progressMenu.announce(title,
-    rewards.length ? rewards.join(' · ')+' unlocked' : 'New habitat rating');
+  const classAward=classAchievements?.at(-1);
+  const title=pet ? ALL_STAR_ACHIEVEMENT.name : achievement?.name ?? classAward?.name ??
+    MAPS[currentMap].title+' · '+stars+(stars===1?' star':' stars');
+  const detail=[];
+  if (classAward) detail.push(title===classAward.name ? classAward.target.toLocaleString()+' points in one solo run'
+    : classAward.name+' earned');
+  if (rewards.length) detail.push(rewards.join(' · ')+' unlocked');
+  else if (stars && !classAward) detail.push('New habitat rating');
+  progressMenu.announce(title,detail.join(' · '));
   sound.cue('unlock');
 }
 

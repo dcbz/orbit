@@ -1,6 +1,7 @@
-import { ACHIEVEMENTS, ALL_STAR_ACHIEVEMENT, ARENA_RATINGS, COSMETICS, MULTIPLAYER_ACHIEVEMENT,
+import { ACHIEVEMENTS, ALL_STAR_ACHIEVEMENT, ARENA_RATINGS, CLASS_SCORE_ACHIEVEMENTS, COSMETICS, MULTIPLAYER_ACHIEVEMENT,
   PETS, PROGRESS_KEY, SOLO_SCORE_ACHIEVEMENT, starsForScore } from "./progression.js";
 import { LETTER_HUNTS, SNAKE_LETTERS } from './letter-hunt.js';
+import { CLASSES } from './race-rules.js';
 
 const weaponNames = { beam:"Beam", bomb:"bombs" };
 const highSocietyRequirement = "Score "+SOLO_SCORE_ACHIEVEMENT.target.toLocaleString()+" points in one solo run";
@@ -106,8 +107,27 @@ export function createProgressMenu(store,maps,onProgressChanged) {
       grandTourRequirement,"★",PETS[pet].name+" · "+PETS[pet].species);
     const pirate=cardFor(MULTIPLAYER_ACHIEVEMENT,store.knockouts,
       "Score "+MULTIPLAYER_ACHIEVEMENT.target+" rival knockouts", "⚓",COSMETICS[MULTIPLAYER_ACHIEVEMENT.reward].name);
+    const classScores=CLASSES.map(({name,ability:{id}})=>{
+      const best=store.bestForClass(id);
+      const card=element("article","progress-card class-score-card");
+      card.dataset.classScore=id;
+      const top=element("div","class-score-top");
+      top.append(element("strong","",name),element("span","progress-secondary",best ? "Solo best · "+best.toLocaleString() : "No solo record yet"));
+      const goals=element("ul","class-score-goals");
+      for (const {rank,target} of CLASS_SCORE_ACHIEVEMENTS[id]) {
+        const earned=best>=target;
+        const goal=element("li","class-score-goal");
+        goal.dataset.earned=String(earned);
+        goal.append(element("span","",rank),element("strong","",target.toLocaleString()+" pts"),
+          element("small","",earned ? "Earned" : "Locked"));
+        goals.append(goal);
+      }
+      card.append(top,goals);
+      return card;
+    });
     document.querySelector("#progress-achievements").replaceChildren(
       element("h3","progress-category","Solo scoring"),highSociety,grandTour,
+      element("h3","progress-category","Class scores · Single solo run"),...classScores,
       element("h3","progress-category","Solo letter hunts"),...hunts,element("h3","progress-category","Solo combat"),...solo,
       element("h3","progress-category","Multiplayer"),pirate,
     );

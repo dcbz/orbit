@@ -270,6 +270,14 @@ dialog h2 { font-size:30px }
 .achievement-meter::-webkit-progress-bar { background:#283b3b; border-radius:8px }
 .achievement-meter::-webkit-progress-value { background:#f3cd88; border-radius:8px }
 .achievement-meter::-moz-progress-bar { background:#f3cd88; border-radius:8px }
+.class-score-top { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:3px 8px }
+.class-score-top strong { font-size:14px }
+.class-score-goals { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; padding:0; margin:8px 0 0; list-style:none }
+.class-score-goal { display:grid; gap:3px; padding:6px 8px; border:1px solid #3b514d; border-radius:7px; background:#112627; color:#dcebe5; font-size:11px }
+.class-score-goal strong { font:650 12px var(--mono) }
+.class-score-goal small { color:#aabcd0; font-size:10px }
+.class-score-goal[data-earned="true"] { border-color:#a98650; background:#31291d }
+.class-score-goal[data-earned="true"] :is(strong,small) { color:#ffdb9d }
 .progress-notice { position:absolute; z-index:26; pointer-events:none; top:calc(var(--top) + 13px + env(safe-area-inset-top)); right:max(var(--edge),env(safe-area-inset-right)); max-width:calc(100vw - 30px); padding:9px 14px; color:#fff2db; border:1px solid #a7834c; border-left:3px solid #f5d293; border-radius:8px; background:#262217; box-shadow:0 6px 16px #0e140e90 }
 .progress-notice strong { display:block; font-size:13px }
 .progress-notice small { display:block; margin-top:3px; font-size:11px; color:#e2cda5 }
