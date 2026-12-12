@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as THREE from "three";
+import { createArenaLayout } from "../src/arena-layout.js";
+import { outsideArena } from "../src/arena-shape.js";
 import { createPortalCamera, PORTAL_DETAIL_LAYER, PORTAL_PREVIEW_LAYER, PORTAL_VIEW_EXTENT } from "../src/portal-camera.js";
 import { createPortalEffects } from "../src/portal-effects.js";
 import { CLASSES, SKINS, skinHex } from "../src/race-rules.js";
@@ -71,6 +73,30 @@ test("a shot stops at small or moving scenery without opening a floating gate",(
   assert.ok(traffic.point.z < -7 && traffic.point.z > -7.25);
   assert.equal(traffic.placed,false);
   assert.equal(pair.shot,null);
+});
+
+test("portals fit the uneven Neon Reef wall and can shift clear of the waterline",()=>{
+  const map="reef", {blockers}=createArenaLayout(map,123);
+  const pair=createPortalPair();
+  const start=point(4,0,0), high=point(-4,11,0), west=point(-1,0,0);
+  const hit=tracePortalShot(map,blockers,start,east);
+  assert.ok(hit.hit.x>40);
+  assert.ok(firePortal(pair,map,blockers,start,east,0));
+  assert.equal(advancePortalShot(pair,1).placed,true);
+  assert.ok(firePortal(pair,map,blockers,high,west,1));
+  assert.equal(advancePortalShot(pair,2).linked,true);
+  const [entrance,exit]=pair.gates;
+  assert.ok(entrance.x>38 && entrance.normal.x<-.75);
+  assert.ok(exit.x < -38 && exit.normal.x>.75);
+  assert.ok(exit.y < high.y-.25);
+
+  const approach=point(-entrance.normal.x,-entrance.normal.y,-entrance.normal.z);
+  const from=point(entrance.x-approach.x*.2,entrance.y-approach.y*.2,entrance.z-approach.z*.2);
+  const to=point(entrance.x+approach.x*.2,entrance.y+approach.y*.2,entrance.z+approach.z*.2);
+  const transit=portalCrossing([pair],from,to,approach,2,map,blockers);
+  assert.ok(transit);
+  assert.ok(!outsideArena(map,transit.destination,.53));
+  assert.ok(transit.destination.x>exit.x && transit.direction.x>.75);
 });
 
 test("the view projects real exit geometry in parallax and clips the wall behind it",()=>{

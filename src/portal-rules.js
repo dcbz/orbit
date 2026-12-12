@@ -8,7 +8,13 @@ export const PORTAL_ROOM_PROTOCOL=7;
 export const PORTAL={radius:1.82,speed:58,lifetime:20,recharge:.75,exitOffset:.22};
 export const PORTAL_TRAIL_SAMPLES=24;
 const entryRadius=PORTAL.radius-.32;
-const surfaceOffset=.66;
+const mountOffsets=[.66,.88,1.12,1.40,1.70];
+const rimSamples=Array.from({length:8},(_,i)=>{
+  const angle=i*Math.PI/4, radius=PORTAL.radius*.94;
+  return [radius*Math.cos(angle),radius*Math.sin(angle)];
+});
+const mountShifts=[[0,0],[0,.75],[0,-.75],[.75,0],[-.75,0],[0,1.45],[0,-1.45],
+  [1.45,0],[-1.45,0],[.85,.85],[-.85,.85],[.85,-.85],[-.85,-.85],[0,2.15],[0,-2.15]];
 const axes=[{x:1,y:0,z:0},{x:0,y:1,z:0},{x:0,y:0,z:1}];
 const dot=(a,b)=>a.x*b.x+a.y*b.y+a.z*b.z;
 const offset=(a,b,t=1)=>({x:a.x+b.x*t,y:a.y+b.y*t,z:a.z+b.z*t});
@@ -49,8 +55,8 @@ function shellFaces(map) {
   return [floor,p=>roofY(map,p.x,p.z)-p.y,p=>wallClearance(map,p.x,p.y,p.z)];
 }
 
-function gradient(at,field,fallback) {
-  const [x,y,z]=axes.map(axis=>field(offset(at,axis,.09))-field(offset(at,axis,-.09)));
+function gradient(at,field,fallback,span=.09) {
+  const [x,y,z]=axes.map(axis=>field(offset(at,axis,span))-field(offset(at,axis,-span)));
   return Math.hypot(x,y,z)>1e-6 ? unit({x,y,z}) : fallback;
 }
 
@@ -84,35 +90,62 @@ export function tracePortalShot(map,blockers,from,direction) {
     }
     const hit=offset(from,direction,a), inside=offset(from,direction,b+.002);
     const blocker=blockerAt(blockers,inside,0);
-    let normal=null;
+    let normal=null, surface=null, wall=false;
     if (blocker) normal=terrainNormal(blocker,inside);
     else if (map==='garden' && touchesGardenTree(inside,0)) {
       normal=gradient(inside,p=>touchesGardenTree(p,0)?0:1,negate(direction));
     } else {
-      const surface=faces.reduce((nearest,face)=>face(inside)<nearest(inside) ? face : nearest);
-      if (map!=='city' || surface===faces[0]) normal=gradient(hit,surface,negate(direction));
+      const face=faces.reduce((nearest,face)=>face(inside)<nearest(inside) ? face : nearest);
+      if (map!=='city' || face===faces[0]) {
+        surface=face;
+        wall=face===faces[2];
+        normal=gradient(hit,surface,negate(direction));
+      }
     }
-    return {hit,normal,distance:a};
+    return {hit,normal,surface,wall,distance:a};
   }
   return null;
 }
 
-function mountPortal(map,blockers,impact,other,direction) {
-  const {hit,normal}=impact;
-  if (!normal || dot(direction,normal)>-.12) return null;
-  const gate=offset(hit,normal,surfaceOffset);
-  if (other && Math.hypot(gate.x-other.x,gate.y-other.y,gate.z-other.z)<PORTAL.radius*2+.85) return null;
-  const {right,up}=portalBasis(normal);
-  let backed=0;
+function projectToSurface(point,normal,surface) {
+  let back=-2, front=2;
+  if (surface(offset(point,normal,back))>0 || surface(offset(point,normal,front))<0) return null;
   for (let i=0;i<8;i++) {
-    const azimuth=i*Math.PI/4;
-    const edge=offset(offset(gate,right,PORTAL.radius*.94*Math.cos(azimuth)),up,PORTAL.radius*.94*Math.sin(azimuth));
-    if (!clearSpace(map,blockers,edge,.45)) return null;
-    const support=offset(edge,normal,-1.18);
-    if (!clearSpace(map,blockers,support,0)) backed++;
+    const depth=(back+front)/2;
+    if (surface(offset(point,normal,depth))<0) back=depth;
+    else front=depth;
   }
-  if (backed<5 || !clearSpace(map,blockers,gate,.50)) return null;
-  return {...gate,normal};
+  return offset(point,normal,front);
+}
+
+function mountPortal(map,blockers,impact,other,direction) {
+  const {hit,normal,surface,wall}=impact;
+  if (!normal) return null;
+  // A ledge can have a steep local normal while the wall as a whole faces inwards.
+  const average=wall ? unit({x:-hit.x,y:0,z:-hit.z}) : surface ? gradient(hit,surface,normal,.85) : normal;
+  const orientations=(dot(normal,average)>.995 ? [normal] : [normal,average])
+    .filter(axis=>dot(direction,axis)<-.015).map(portalBasis);
+  const solid=surface ? point=>surface(point)<0 : point=>!clearSpace(map,blockers,point,0);
+  for (const [x,y] of mountShifts) for (const {normal:axis,right,up} of orientations) {
+    const shifted=x!==0 || y!==0;
+    const center=shifted ? offset(offset(hit,right,x),up,y) : hit;
+    const anchor=shifted && surface ? projectToSurface(center,axis,surface) : center;
+    if (!anchor) continue;
+    const rim=rimSamples.map(([a,b])=>offset(offset(anchor,right,a),up,b));
+    // Look a little deeper behind rough rock. Nearby open air still can't hold a gate.
+    const backed=rim.filter(edge=>solid(offset(edge,axis,-.52)) ||
+      (map!=='city' && solid(offset(edge,axis,-1.25)))).length;
+    if (backed<5) continue;
+    for (const depth of mountOffsets) {
+      const gate=offset(anchor,axis,depth);
+      if (other && Math.hypot(gate.x-other.x,gate.y-other.y,gate.z-other.z)<PORTAL.radius*2+.85) continue;
+      if (clearSpace(map,blockers,gate,.50) &&
+          clearSpace(map,blockers,offset(gate,axis,PORTAL.exitOffset),.53) &&
+          rim.every(edge=>clearSpace(map,blockers,offset(edge,axis,depth),.45) &&
+            clearSpace(map,blockers,offset(edge,axis,depth+PORTAL.exitOffset),.53))) return {...gate,normal:axis};
+    }
+  }
+  return null;
 }
 
 export function firePortal(pair,map,blockers,head,direction,time,snakeColor=CLASSIC_COLOR) {
