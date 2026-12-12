@@ -74,6 +74,7 @@ const progression = createProgression(localStorage);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const rand = (a, b) => a + Math.random() * (b - a);
 
+const app = document.querySelector('#app');
 const canvas = document.querySelector('#game');
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(63, innerWidth / innerHeight, 0.1, 180);
@@ -197,6 +198,7 @@ buildSnakeHead(headRoot, headMaterial);
 let race;
 let currentMap = 'reef';
 let layoutSeed;
+let firstSoloRun=true;
 let obstacleMeshes = [];
 let mapVisuals = [];
 let fruitMeshes = [];
@@ -356,12 +358,25 @@ function makeCoralGeometry() {
   return merged;
 }
 
-function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
-  clearMap();
-  layoutSeed = seed;
-  currentMap = key;
-  document.querySelector('#app').dataset.habitat=key;
+function selectHabitat(key,seed=Math.floor(Math.random()*0x100000000)) {
+  currentMap=key;
+  layoutSeed=seed;
+  app.dataset.habitat=key;
   const data = MAPS[key];
+  document.querySelector('#map-tag').textContent=data.tag;
+  document.querySelector('#launch-habitat').textContent=data.title;
+  document.querySelector('#launch-habitat-thumb').className='map-thumb '+key+'-thumb';
+  for (const button of document.querySelectorAll('.map-option[data-map]')) {
+    const selected=button.dataset.map===key;
+    button.classList.toggle('active',selected);
+    button.setAttribute('aria-pressed',String(selected));
+  }
+}
+
+function buildMap(key,seed) {
+  clearMap();
+  selectHabitat(key,seed);
+  const data=MAPS[key];
   const {blockers,beds,placements,rim,ridges,stalEntries,vents,props,stems,crowns,rocks,frost} =
     createArenaLayout(key,layoutSeed);
   const opening=race?.joined ? null : soloOpening(key,blockers);
@@ -401,14 +416,6 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
 
   for (const part of starfruit.children) part.material.emissiveIntensity = data.dark ? 0 : 1;
 
-  document.querySelector('#map-tag').textContent = data.tag;
-  document.querySelector('#launch-habitat').textContent=data.title;
-  document.querySelector('#launch-habitat-thumb').className='map-thumb '+key+'-thumb';
-  for (const button of document.querySelectorAll('.map-option[data-map]')) {
-    const selected=button.dataset.map===key;
-    button.classList.toggle('active',selected);
-    button.setAttribute('aria-pressed',String(selected));
-  }
   obstacleMeshes = blockers;
   bubbleVents.setVents(vents);
   const dummy = new THREE.Object3D();
@@ -585,7 +592,8 @@ const SOLO_FRUIT_COUNT = 3;
 const drawHarvestMarkers = createHarvestMarkers(world, SOLO_FRUIT_COUNT);
 // Public textures live under the deploy base (Pages serves /orbit/), so CSS
 // can't hard-code '/textures/...' — the app injects the URLs as variables.
-for (const [variable, file] of [["--tex-title","title-reef"],["--tex-reef-thumb","title-reef"],["--tex-crystal-thumb","crystal"],["--tex-garden-thumb","garden-sky"],["--tex-ice-thumb","ice-thumb"],["--tex-city-thumb","city-thumb"]])
+const titleTextures=Object.keys(MAPS).map(map=>[`--tex-title-${map}`,`title-${map}`]);
+for (const [variable, file] of [...titleTextures,["--tex-reef-thumb","title-reef"],["--tex-crystal-thumb","crystal"],["--tex-garden-thumb","garden-sky"],["--tex-ice-thumb","ice-thumb"],["--tex-city-thumb","city-thumb"]])
   document.documentElement.style.setProperty(variable, `url("${new URL(import.meta.env.BASE_URL + "textures/" + file + ".webp", document.baseURI).href}")`);
 const levelText = document.querySelector('#level');
 const progressText = document.querySelector('#progress');
@@ -798,10 +806,11 @@ function harvestFeedback(position,kind,snake,local,chainStep=0) {
 
 function setPaused(value) {
   if (gameOver) return;
-  paused = value;
-  if (!paused) {
-    delete document.querySelector('#app').dataset.screen;
+  if (!value && app.dataset.screen==='title') {
+    resetGame(layoutSeed);
+    return;
   }
+  paused = value;
   if (paused) {
     releaseAbility();
     if (!race?.joined) {
@@ -814,7 +823,7 @@ function setPaused(value) {
     document.querySelector('#resume-button').textContent = 'Resume →';
     // Mid-run the pause card offers the way back to the pickers too. The title
     // card *is* that screen, so it never grows the button.
-    document.querySelector('#menu-button').hidden = document.querySelector('#app').dataset.screen === 'title';
+    document.querySelector('#menu-button').hidden = app.dataset.screen === 'title';
   }
   document.querySelector('#message').classList.toggle('show', paused);
   document.querySelector('#status-text').textContent = paused ? 'PAUSED' : 'IN MOTION';
@@ -845,7 +854,7 @@ function endRun(reason) {
 }
 
 function resetGame(seed) {
-  delete document.querySelector('#app').dataset.screen;
+  delete app.dataset.screen;
   runPeak=0;
   progressMenu.clearRating();
   chainCount = bestChain = chainExpires = chainGrow = 0;
@@ -862,6 +871,11 @@ function resetGame(seed) {
   document.querySelector('#status-text').textContent = 'IN MOTION';
   document.querySelector('.status-pill').classList.remove('paused');
   buildMap(currentMap,Number.isInteger(seed)?seed:undefined);
+  applySoloSkin();
+  if (firstSoloRun) {
+    firstSoloRun=false;
+    applySoloPreview();
+  }
 }
 
 function axes() {
@@ -1533,6 +1547,11 @@ function animate(time) {
   requestAnimationFrame(animate);
   const rawDt = Math.max(0, (time - (animate.last ?? time)) / 1000);
   animate.last = time;
+  if (app.dataset.screen==='title') {
+    sampleRenderQuality(rawDt,false);
+    sound.scene(mixer.open,currentMap,0);
+    return;
+  }
   const playing=race?.joined ? race.playing : !paused && !gameOver && !mixer.open;
   const quality=sampleRenderQuality(rawDt,playing && !document.hidden);
   if (renderQuality!==quality) {
@@ -1548,7 +1567,7 @@ function animate(time) {
     camera.lookAt(aim.copy(state.position).addScaledVector(state.direction, 5));
   }
   updateAbilityHud();
-  // Menus still refresh when textures finish loading, without continuously drawing a static arena.
+  // Paused gameplay still refreshes when arena textures finish loading.
   const inPlay = race?.joined ? race.playing : !paused && !gameOver;
   const moving=inPlay && (race?.joined || !mixer.open);
   const hideLetters=!letterHunt || !inPlay;
@@ -1659,15 +1678,7 @@ for (const ev of ['pointerup','pointercancel','lostpointercapture'])
 
 document.querySelector('#pause-button').addEventListener('click', () => setPaused(!paused));
 document.querySelector('#resume-button').addEventListener('click', () => {sound.unlock(); sound.cue('start');gameOver ? resetGame() : setPaused(false);});
-document.querySelector('#menu-button').addEventListener('click', () => {
-  resetGame();
-  document.querySelector('#app').dataset.screen='title';
-  setPaused(true);
-  document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
-  document.querySelector('.message-card h1').textContent = 'Orbit Snake';
-  document.querySelector('.message-card p').textContent = habitatIntro();
-  document.querySelector('#resume-button').textContent = 'Play solo';
-});
+document.querySelector('#menu-button').addEventListener('click',()=>showTitle(currentMap,layoutSeed));
 document.querySelector('#restart-button').addEventListener('click', resetGame);
 
 // Fullscreen with the game surface locked down: while in (or entering)
@@ -1730,19 +1741,37 @@ function habitatIntro() {
   return currentMap === 'crystal' ? 'Sweep your flashlight through the cavern to find fruit. Bats start patrolling after three catches.'
     : `Collect the fruit. After three catches, angry ${MAPS[currentMap].enemy.name} start patrolling the harvest.`;
 }
+function showTitle(map,seed) {
+  selectHabitat(map,seed);
+  app.dataset.screen='title';
+  gameOver=false;
+  letterHud.hidden=true;
+  effectHud(null,0);
+  progressMenu.clearRating();
+  setPaused(true);
+  document.querySelector('.message-card h1').textContent='Orbit Snake';
+  document.querySelector('.message-card p').textContent=habitatIntro();
+  document.querySelector('#resume-button').textContent='Play solo';
+}
 document.querySelectorAll('.map-option[data-map]').forEach(button => button.addEventListener('click', () => {
   habitatDialog.close();
-  if (button.dataset.map === currentMap) return;
-  currentMap = button.dataset.map;
+  const map=button.dataset.map;
+  if (map===currentMap) return;
+  if (app.dataset.screen==='title') {
+    showTitle(map);
+    return;
+  }
   if (paused && !gameOver && !fruitEaten && !score) {
-    // Start screen or fresh pause: swap the arena in place and keep the card
-    // up, so you can pick your level before ever moving.
+    // A fresh pause can swap the active arena in place without starting motion.
     runTime=0;
-    buildMap(currentMap);
+    buildMap(map);
+    applySoloSkin();
     document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
     document.querySelector('.message-card p').textContent = habitatIntro();
-  } else resetGame();
-  if (!race?.joined) applySoloSkin(); // racer emissive depends on the map's light
+  } else {
+    currentMap=map;
+    resetGame();
+  }
 }));
 window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); setRenderScale(); renderer.setSize(innerWidth, innerHeight); composer?.setSize(innerWidth, innerHeight); });
 
@@ -2105,7 +2134,7 @@ race=setupRooms({
   layoutSeed:()=>layoutSeed,
   input:()=>mixer.open?[0,0,0]:[...axes(), abilityHeld()?1:0], // live axis read for timer-driven steer packets
   join(map,slot,mode,seed){
-    delete document.querySelector('#app').dataset.screen;
+    delete app.dataset.screen;
     soloBeam.reset();
     mySlot=slot; gameOver=false;paused=false; // race motion gates on race.joined; a stale 'paused' here would deafen mouse/joystick steering for the whole race
     raceProfiles.clear(); // the new room's roster arrives with its first lobby
@@ -2273,30 +2302,35 @@ race=setupRooms({
     bodyMesh.material=bodyMaterial;
     raceHeadSkin.dispose();raceBodySkin.dispose();
     const {map,seed}=soloArena;
-    currentMap=map;
     headRoot.remove(localCollar);localCollar.material.dispose();localCollar=null;
     document.body.classList.remove('racing');document.querySelector('#mode').textContent='SOLO RUN';
-    resetGame(seed);setPaused(true);
-    applySoloSkin();
+    showTitle(map,seed);
     applySoloCosmetic(progression.equipped);
     applySoloPet(progression.equippedPet);
   }
 });
-document.querySelector('#length').textContent = String(state.length).padStart(2, '0');
-refreshStage();
-{ const wanted = new URLSearchParams(location.search).get('map'); buildMap(Object.hasOwn(MAPS,wanted) ? wanted : 'reef'); } // accepts arena deep links
-if (new URLSearchParams(location.search).get('beasts')) // ?beasts=1 seeds patrolling critters near spawn for previews/QA
-  for (const off of [[6, 1, -7], [-7, 3, 5], [3, 2, 10]]) addPatrol({ position: state.position.clone().add(new THREE.Vector3(...off)) });
-{ const fx = new URLSearchParams(location.search).get('fx'); if (fx in EFFECTS) { soloEffect = fx; effectTime = 999; } } // ?fx=magnet|double previews the power FX;
-{ const len = Math.round(Number(new URLSearchParams(location.search).get('len')) || 0); if (len > 5 && len <= MAX_LENGTH) state.length = len; } // ?len=NNN starts the run at a given body length (QA previews of long snakes)
-{ const purse = Math.round(Number(new URLSearchParams(location.search).get('score')) || 0); if (purse > 0) setScore(purse); } // ?score=NNN funds the purse, which is the only thing Beam can afford to fire with
-updateSnake(0,0);
-if (!new URLSearchParams(location.search).get('run')) {
-  document.querySelector('#app').dataset.screen = 'title'; // first, so the card knows it is the title
-  setPaused(true);
+function applySoloPreview() {
+  if (!PREVIEW_RUN) return;
+  if (params.get('beasts')) {
+    for (const offset of [[6,1,-7],[-7,3,-5],[3,2,10]])
+      addPatrol({position:state.position.clone().add(new THREE.Vector3(...offset))});
+  }
+  const effect=params.get('fx');
+  if (Object.hasOwn(EFFECTS,effect)) {soloEffect=effect;effectTime=999;}
+  const length=Math.round(Number(params.get('len'))||0);
+  if (length>START_LENGTH && length<=MAX_LENGTH) {
+    state.length=length;
+    document.querySelector('#length').textContent=String(length);
+  }
+  const purse=Math.round(Number(params.get('score'))||0);
+  if (purse>0) setScore(purse);
+  updateSnake(0,0);
 }
-document.querySelector('.message-eyebrow').textContent = MAPS[currentMap].title;
-document.querySelector('.message-card h1').textContent = 'Orbit Snake';
-document.querySelector('.message-card p').textContent = habitatIntro();
-document.querySelector('#resume-button').textContent = 'Play solo';
+
+const requestedMap=params.get('map');
+const initialMap=Object.hasOwn(MAPS,requestedMap) ? requestedMap : 'reef';
+if (params.get('run')) {
+  currentMap=initialMap;
+  resetGame();
+} else showTitle(initialMap);
 animate(0);

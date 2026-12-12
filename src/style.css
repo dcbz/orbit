@@ -21,19 +21,22 @@ button:disabled { cursor:default; opacity:.48 }
 [hidden] { display:none !important }
 #app {
   --accent:var(--mint);
+  --title-artwork:var(--tex-title-reef);
   --edge:clamp(20px, 3.8vw, 68px);
   --top:66px;
   position:relative; isolation:isolate; background:#081317;
 }
-#app[data-habitat="crystal"] { --accent:#d8c7ff }
-#app[data-habitat="garden"] { --accent:#f0df99 }
-#app[data-habitat="ice"] { --accent:#b9edff }
-#app[data-habitat="city"] { --accent:#f7be85 }
+#app[data-habitat="crystal"] { --accent:#d8c7ff; --title-artwork:var(--tex-title-crystal) }
+#app[data-habitat="garden"] { --accent:#f0df99; --title-artwork:var(--tex-title-garden) }
+#app[data-habitat="ice"] { --accent:#b9edff; --title-artwork:var(--tex-title-ice) }
+#app[data-habitat="city"] { --accent:#f7be85; --title-artwork:var(--tex-title-city) }
 #game, .title-art, .vignette { position:absolute; inset:0; width:100%; height:100% }
 #game { display:block; z-index:-3; touch-action:none }
-.title-art { z-index:-2; pointer-events:none }
-#app[data-screen="title"][data-habitat="reef"] .title-art {
-  background:var(--tex-title) 50% 46% / cover no-repeat;
+.title-art { display:none; z-index:-2; pointer-events:none }
+#app[data-screen="title"] #game { visibility:hidden }
+#app[data-screen="title"] .title-art {
+  display:block;
+  background:#081317 var(--title-artwork) 50% 46% / cover no-repeat;
 }
 .vignette {
   z-index:-1; pointer-events:none;
@@ -300,7 +303,7 @@ dialog h2 { font-size:30px }
   #app[data-screen="title"] .message-card { width:min(540px,100%) }
   #app[data-screen="title"] .message-card h1 { font-size:clamp(50px,11vw,82px) }
   #app[data-screen="title"] .message-card p { max-width:34ch }
-  #app[data-screen="title"][data-habitat="reef"] .title-art { background-position:70% 40% }
+  #app[data-screen="title"] .title-art { background-position:70% 40% }
   .score-line, .speed-label { display:none }
   .score-card, .length-card { min-width:59px; padding:7px 10px }
   #letter-hunt { top:calc(var(--top) + 65px + env(safe-area-inset-top)) }
@@ -336,7 +339,7 @@ dialog h2 { font-size:30px }
   .top-actions .room-button, .top-map { padding:0 9px }
 }
 @media (max-aspect-ratio:3/4) {
-  #app[data-screen="title"][data-habitat="reef"] .title-art { bottom:20%; height:auto; background-position:88% 38% }
+  #app[data-screen="title"] .title-art { bottom:20%; height:auto; background-position:88% 38% }
   #app[data-screen="title"] .vignette {
     background:linear-gradient(0deg,#081317 21%,rgb(8 19 23 / 95%) 28%,rgb(8 19 23 / 52%) 48%,transparent 72%),linear-gradient(180deg,rgb(3 15 18 / 51%),transparent 18%);
   }
