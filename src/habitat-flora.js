@@ -33,7 +33,7 @@ export function landform(key, subdivisions=2) {
 }
 
 // A crooked stem forks into the same spreading crown that the collision volume encloses.
-export function gardenTreeGeometry() {
+export function gardenTreeGeometry(mobile=false) {
   const branchParts = [];
   function branch(start, end, baseRadius, tipRadius) {
     const axis = end.clone().sub(start);
@@ -107,8 +107,10 @@ export function gardenTreeGeometry() {
       const left=mid.clone().add(new THREE.Vector3(-dz*halfWidth,0,dx*halfWidth));
       const right=mid.clone().add(new THREE.Vector3(dz*halfWidth,0,-dx*halfWidth));
       shade.copy(leafGreen).lerp(litLeaf, Math.max(0,.43*y+.52*random()));
-      for(const [pt,light] of [[base,.64],[left,.86],[ridge,1.08],[ridge,1.08],[left,.86],[tip,1.03],
-        [base,.64],[ridge,1.08],[right,.78],[right,.78],[ridge,1.08],[tip,1.03]]) vertex(pt,shade,light);
+      const facets=mobile ? [[base,.64],[left,.86],[tip,1.03],[base,.64],[tip,1.03],[right,.78]] :
+        [[base,.64],[left,.86],[ridge,1.08],[ridge,1.08],[left,.86],[tip,1.03],
+          [base,.64],[ridge,1.08],[right,.78],[right,.78],[ridge,1.08],[tip,1.03]];
+      for(const [pt,light] of facets) vertex(pt,shade,light);
     }
   }
   core.dispose();

@@ -1,5 +1,5 @@
 import { Peer } from "peerjs";
-import { createRace } from "./race-engine.js";
+import { createBrowserRaceHost } from "./browser-race-host.js";
 import { newPlayerId } from "./room-identity.js";
 
 const roomId = code => "orbit-snake-race-v1-" + code;
@@ -29,7 +29,7 @@ export function connectPeerRoom(request, receive, disconnected, status) {
   let bus = null, viaBus = false;
   let lastBusAt = 0, busWatched = false, busPhase = "waiting", busGaveUp = false;
   let closed = false, joined = false, ready = false, started = false;
-  let guest, outbound, race, tickTimer, helloTimer, attempts = 0;
+  let guest, outbound, race, helloTimer, attempts = 0;
 
   function later(fn, ms) {
     const timer = setTimeout(() => {
@@ -46,7 +46,7 @@ export function connectPeerRoom(request, receive, disconnected, status) {
     if (closed) return;
     closed = true;
     for (const timer of pendingTimers) clearTimeout(timer);
-    clearInterval(tickTimer);
+    race?.close();
     clearInterval(helloTimer);
     if (bus) {
       try {
@@ -83,8 +83,17 @@ export function connectPeerRoom(request, receive, disconnected, status) {
   function broadcastTo(player, message) {
     if (player === local) deliver(message);
     else if (player.attemptId) player.send(message); // same-origin tab: postMessage, no backpressure gate needed
-    else if (player.open && (message.type !== "frame" || player.dataChannel.bufferedAmount < 65536))
+    else if (player.open) {
+      // Only ordinary frames are replaceable. A rejoin frame may carry the one
+      // copy of a split trail, and game events still need reliable delivery.
+      if (message.type === "frame" && player.dataChannel.bufferedAmount >= 8192 &&
+          !message.players.some(p=>p.portalTrail)) return;
       player.send(message);
+    }
+  }
+  function rejectPlayer(player) {
+    if (player.attemptId) tabs.delete(player.attemptId);
+    else if (player!==local) player.close({flush:true});
   }
 
   // Either side can open the channel. Only the guest chooses a path and sends
@@ -130,8 +139,7 @@ export function connectPeerRoom(request, receive, disconnected, status) {
   }
   function hostChannel(channel, metadata) {
     function admit() {
-      if (!closed && channel.open && !race.add(channel, undefined, metadata.protocol ?? 1, metadata.playerId, metadata.profile))
-        channel.close({ flush: true });
+      if (!closed && channel.open) race.add(channel,metadata.protocol ?? 1,metadata.playerId,metadata.profile);
     }
     // Older guests expect the host to announce their seat on open.
     if (!(metadata.protocol >= 3)) channel.on("open", admit);
@@ -158,7 +166,7 @@ export function connectPeerRoom(request, receive, disconnected, status) {
         if (data.m.type !== "join") return;
         ep = { attemptId: data.from, send: m => { try { bus.postMessage({ to: data.from, from: "host", m }); } catch {} } };
         tabs.set(data.from, ep);
-        if (!race.add(ep, undefined, data.m.protocol ?? 3, data.m.playerId, data.m.profile)) tabs.delete(data.from);
+        race.add(ep,data.m.protocol ?? 3,data.m.playerId,data.m.profile);
         return;
       }
       if (data.m.type === "leave") { race.remove(ep); tabs.delete(ep.attemptId); return; }
@@ -202,9 +210,9 @@ export function connectPeerRoom(request, receive, disconnected, status) {
   // Set up synchronously: same-tab players shouldn't wait on PeerJS signaling,
   // and cross-device guests start their bus probe immediately too.
   if (hosting) {
-    race = createRace(code, request.map, broadcastTo, request.mode, request.seed);
-    race.add(local, undefined, request.protocol, request.playerId, request.profile);
-    tickTimer = setInterval(() => race.tick(), 1000 / 30);
+    race=createBrowserRaceHost(code,request,broadcastTo,rejectPlayer,
+      ()=>fail("The room simulation stopped. Open a new room to keep playing."));
+    race.add(local,request.protocol,request.playerId,request.profile);
     openBus();
   } else {
     status("Contacting the host…");

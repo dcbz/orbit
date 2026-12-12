@@ -17,16 +17,17 @@ function paint(geometry, tint) {
   return geometry;
 }
 
-function oval(p, size, tint, rotate=0) {
-  return paint(new THREE.SphereGeometry(1,20,13).scale(...size).rotateX(rotate).translate(...p),tint);
-}
-
 function solid(hex) {
   const pigment = new THREE.Color(hex);
   return () => pigment;
 }
 
-export function pupGeometry() {
+export function pupGeometry(mobile=false) {
+  function oval(p,size,tint,rotate=0) {
+    const detail=Math.max(...size)>.25;
+    const geometry=new THREE.SphereGeometry(1,mobile ? (detail ? 16 : 9) : 20,mobile ? (detail ? 10 : 6) : 13);
+    return paint(geometry.scale(...size).rotateX(rotate).translate(...p),tint);
+  }
   const coat=(x,y,z)=>color.copy(shade).lerp(cream,THREE.MathUtils.smoothstep(y,-.04,.64))
     .lerp(pale,.24*Math.sin(x*12-z*7)**2*Math.sin(y*11+z*9)**2);
   const parts = [
@@ -60,8 +61,8 @@ export function pupGeometry() {
   return geometry;
 }
 
-export function flipperGeometry() {
-  const flipper = new THREE.SphereGeometry(1,16,8);
+export function flipperGeometry(mobile=false) {
+  const flipper = new THREE.SphereGeometry(1,mobile ? 12 : 16,mobile ? 6 : 8);
   const p=flipper.attributes.position;
   for(let i=0;i<p.count;i++) {
     const x=p.getX(i), z=p.getZ(i), u=(z+1)*.5;
@@ -75,8 +76,8 @@ export function flipperGeometry() {
 export function createSealPups(heightAt, mobile) {
   const count = mobile ? 9 : 14;
   const material = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.69});
-  const bodies = new THREE.InstancedMesh(pupGeometry(),material,count);
-  const flippers = new THREE.InstancedMesh(flipperGeometry(),material.clone(),count*4);
+  const bodies = new THREE.InstancedMesh(pupGeometry(mobile),material,count);
+  const flippers = new THREE.InstancedMesh(flipperGeometry(mobile),material.clone(),count*4);
   const shadows = new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2).rotateX(-Math.PI/2),
     new THREE.MeshBasicMaterial({map:softSprite,color:0x155072,transparent:true,opacity:.31,depthWrite:false}),count);
   const object = new THREE.Group();

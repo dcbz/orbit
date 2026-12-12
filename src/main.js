@@ -46,6 +46,7 @@ import { createPetRider } from './snake-pets.js';
 import { createWardrobePreview } from './wardrobe-preview.js';
 import { createLetterHunt, createLetterRoute, LETTER_HUNTS, SNAKE_LETTERS } from './letter-hunt.js';
 import { createLetterPickups } from './letter-pickups.js';
+import { createRenderQuality } from './render-quality.js';
 import './style.css';
 
 // World state and map definitions are independent of the renderer so a remote
@@ -77,9 +78,15 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(63, innerWidth / innerHeight, 0.1, 180);
 camera.layers.enable(PORTAL_DETAIL_LAYER);
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !MOBILE, alpha: false, powerPreference: 'high-performance' });
-const mobileScales = [1.15, 0.95, 0.78];
-let mobileScaleIndex = 0;
-const setRenderScale = () => renderer.setPixelRatio(Math.min(devicePixelRatio || 1, MOBILE ? mobileScales[mobileScaleIndex] : 1.7));
+const renderScales=[1,.83,.68];
+const sampleRenderQuality=createRenderQuality(renderScales.length);
+let renderQuality=0;
+const pixelScale=limit=>Math.min(devicePixelRatio||1,limit)*renderScales[renderQuality];
+const setRenderScale=()=>{
+  renderer.setPixelRatio(pixelScale(MOBILE ? 1.15 : 1.5));
+  composer?.setPixelRatio(pixelScale(1.15));
+};
+let composer=null;
 setRenderScale();
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -90,7 +97,6 @@ scene.fog = new THREE.FogExp2(MAPS.reef.fog, 0.009);
 
 // Desktop-grade finish: MSAA HDR target plus restrained bloom so emissive
 // fixtures and pickup sparks read like real lights. Mobile keeps the direct path.
-let composer = null;
 let waterPass = null;
 if (!MOBILE) {
   const hdrTarget = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
@@ -100,6 +106,7 @@ if (!MOBILE) {
   waterPass = createUnderwaterPass();
   composer.addPass(waterPass.pass);
   composer.addPass(new OutputPass());
+  composer.setPixelRatio(pixelScale(1.15));
 }
 
 const world = new THREE.Group();
@@ -135,48 +142,46 @@ const cameraGuard=createCameraGuard();
 
 const snakeRoot = new THREE.Group();
 world.add(snakeRoot);
-const BODY_RADIALS = 14;
-const BODY_STRIDE = BODY_RADIALS + 1;
 const BODY_RINGS = (MAX_LENGTH - 1) * 2 + 1;
 // Path history one buffer per snake: enough samples to cover the longest
 // possible body along its true arc, plus slack for tight curls.
 const TRAIL_SAMPLES = Math.ceil((MAX_LENGTH - 1) / 0.52) + 12 + PORTAL_TRAIL_SAMPLES;
-const bodyGeometry = new THREE.BufferGeometry();
-const bodyPositions = new Float32Array(BODY_RINGS * BODY_STRIDE * 3);
-const bodyNormals = new Float32Array(bodyPositions.length);
-const bodyColors = new Float32Array(bodyPositions.length);
-const bodyUvs = new Float32Array(BODY_RINGS * BODY_STRIDE * 2);
-const bodyIndices = [];
-// Keep the pattern at the same physical scale as the snake grows or the length cap changes.
-const skinTileLength = 3;
+const bodyProfiles=new WeakMap();
 const dorsal = new THREE.Color(0x8ef0bd), flank = new THREE.Color(0x2a9b77), belly = new THREE.Color(0xc5dea0);
-const crossSectionColors = Array.from({length: BODY_STRIDE}, (_, side) => {
-  const up = Math.cos(side * Math.PI * 2 / BODY_RADIALS);
-  return up < -0.46 ? belly : flank.clone().lerp(dorsal, Math.pow(Math.max(0, up), 5));
-});
-for (let ring = 0; ring < BODY_RINGS; ring++) {
-  for (let side = 0; side <= BODY_RADIALS; side++) {
-    const color = crossSectionColors[side];
-    const i = (ring * BODY_STRIDE + side) * 3;
-    bodyColors[i] = color.r; bodyColors[i + 1] = color.g; bodyColors[i + 2] = color.b;
-    const uv = (ring * BODY_STRIDE + side) * 2;
-    bodyUvs[uv] = ring * SEGMENT_SPACING * 0.5 / skinTileLength; bodyUvs[uv + 1] = side / BODY_RADIALS;
-    if (side === BODY_RADIALS) continue;
-    const next = side + 1;
-    const a = ring * BODY_STRIDE + side, b = ring * BODY_STRIDE + next;
-    const c = (ring + 1) * BODY_STRIDE + side, d = (ring + 1) * BODY_STRIDE + next;
-    if (ring < BODY_RINGS - 1) bodyIndices.push(a, c, b, b, c, d);
+function createBodyGeometry(radials) {
+  const stride=radials+1;
+  const geometry=new THREE.BufferGeometry();
+  const positions=new Float32Array(BODY_RINGS*stride*3), normals=new Float32Array(positions.length);
+  const colors=new Float32Array(positions.length), uvs=new Float32Array(BODY_RINGS*stride*2);
+  const indices=[];
+  const circle=Array.from({length:stride},(_,side)=>{
+    const angle=side*2*Math.PI/radials;
+    return [Math.cos(angle),Math.sin(angle)];
+  });
+  const crossSection=circle.map(([up])=>up<-.46 ? belly : flank.clone().lerp(dorsal,Math.max(0,up)**5));
+  for (let ring=0;ring<BODY_RINGS;ring++) for (let side=0;side<stride;side++) {
+    const a=ring*stride+side;
+    crossSection[side].toArray(colors,a*3);
+    // Keep a scale tile the same physical length as the body grows.
+    uvs[a*2]=ring*SEGMENT_SPACING*.5/3;
+    uvs[a*2+1]=side/radials;
+    if (side<radials && ring<BODY_RINGS-1) {
+      const b=a+1,c=a+stride,d=c+1;
+      indices.push(a,c,b,b,c,d);
+    }
   }
+  geometry.setAttribute('position',new THREE.BufferAttribute(positions,3).setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute('normal',new THREE.BufferAttribute(normals,3).setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  geometry.setAttribute('uv',new THREE.BufferAttribute(uvs,2));
+  geometry.setIndex(indices);
+  geometry.index.setUsage(THREE.DynamicDrawUsage);
+  geometry.setDrawRange(0,0);
+  geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(),WORLD_RADIUS);
+  bodyProfiles.set(geometry,{stride,circle,indicesPerRing:radials*6,continuousIndex:geometry.index.array.slice()});
+  return geometry;
 }
-bodyGeometry.setAttribute('position', new THREE.BufferAttribute(bodyPositions, 3).setUsage(THREE.DynamicDrawUsage));
-bodyGeometry.setAttribute('normal', new THREE.BufferAttribute(bodyNormals, 3).setUsage(THREE.DynamicDrawUsage));
-bodyGeometry.setAttribute('color', new THREE.BufferAttribute(bodyColors, 3));
-bodyGeometry.setAttribute('uv', new THREE.BufferAttribute(bodyUvs, 2));
-bodyGeometry.setIndex(bodyIndices);
-bodyGeometry.index.setUsage(THREE.DynamicDrawUsage);
-const continuousBodyIndex=bodyGeometry.index.array.slice();
-bodyGeometry.setDrawRange(0, 0);
-bodyGeometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), WORLD_RADIUS);
+const bodyGeometry=createBodyGeometry(MOBILE ? 10 : 14);
 const scaleTexture = surface('scales', 1, 1);
 const bodyMaterial = new THREE.MeshStandardMaterial({ map: scaleTexture, vertexColors: true, roughness: 0.46, metalness: 0.04, emissive: 0x092c20, emissiveIntensity: 0.22, flatShading: false });
 const bodyMesh = new THREE.Mesh(bodyGeometry, bodyMaterial);
@@ -481,7 +486,7 @@ function buildMap(key, seed = Math.floor(Math.random()*0x100000000)) {
       roughness:.27,metalness:.26,
     }),props,e=>e);
   } else {
-    const {trunk,crown}=gardenTreeGeometry();
+    const {trunk,crown}=gardenTreeGeometry(MOBILE);
     addInstances(trunk,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.91}),stems,
       e=>({...e,rotation:e.yaw}));
     const canopy=addInstances(crown,new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:.86}),crowns,
@@ -882,27 +887,28 @@ const bodyCenterline = Array.from({ length: BODY_RINGS }, () => new THREE.Vector
 const bodySections=new Uint16Array(BODY_RINGS);
 const brokenBodyIndices=new WeakMap();
 const bodyGaps=[];
-const circle = Array.from({length:BODY_STRIDE},(_,i)=>[Math.cos(i*2*Math.PI/BODY_RADIALS),Math.sin(i*2*Math.PI/BODY_RADIALS)]);
 const PET_SEAT_RING = 3;
 function updateBodyGaps(geometry,gaps) {
   const previous=brokenBodyIndices.get(geometry) ?? [];
   if (gaps.length===previous.length && gaps.every((ring,i)=>ring===previous[i])) return;
-  const index=geometry.index, stride=BODY_RADIALS*6;
+  const index=geometry.index;
+  const {stride,indicesPerRing,continuousIndex}=bodyProfiles.get(geometry);
   for (const ring of previous) {
-    const start=ring*stride;
-    index.array.set(continuousBodyIndex.subarray(start,start+stride),start);
-    index.addUpdateRange(start,stride);
+    const start=ring*indicesPerRing;
+    index.array.set(continuousIndex.subarray(start,start+indicesPerRing),start);
+    index.addUpdateRange(start,indicesPerRing);
   }
   for (const ring of gaps) {
-    const start=ring*stride;
-    index.array.fill(ring*BODY_STRIDE,start,start+stride);
-    index.addUpdateRange(start,stride);
+    const start=ring*indicesPerRing;
+    index.array.fill(ring*stride,start,start+indicesPerRing);
+    index.addUpdateRange(start,indicesPerRing);
   }
   index.needsUpdate=true;
   brokenBodyIndices.set(geometry,gaps.slice());
 }
 
 function updateSnakeBody(snake=state, geometry=bodyGeometry) {
+  const {stride,circle,indicesPerRing}=bodyProfiles.get(geometry);
   const positions=geometry.attributes.position.array;
   const normals=geometry.attributes.normal.array;
   const activeRings = Math.min(BODY_RINGS, 1 + (snake.length - 1) * 2);
@@ -955,10 +961,10 @@ function updateSnakeBody(snake=state, geometry=bodyGeometry) {
         center.y-snake.position.y+bodyUp.y*radius,centerZ-snake.position.z+bodyUp.z*radius,
         bodyRight,bodyUp,bodyTangent,runTime,runTime-(snake.growthAt ?? -Infinity),reducedMotion.matches);
     }
-    for (let side = 0; side <= BODY_RADIALS; side++) {
+    for (let side = 0; side < stride; side++) {
       const [cos,sin]=circle[side];
       bodyNormal.copy(bodyUp).multiplyScalar(cos).addScaledVector(bodyRight, sin);
-      const vertex = ring * BODY_STRIDE + side;
+      const vertex = ring * stride + side;
       const pos = vertex * 3;
       positions[pos] = centerX - snake.position.x + bodyNormal.x * radius;
       positions[pos + 1] = center.y - snake.position.y + bodyNormal.y * radius;
@@ -968,10 +974,10 @@ function updateSnakeBody(snake=state, geometry=bodyGeometry) {
   }
   for (const attribute of [geometry.attributes.position, geometry.attributes.normal]) {
     attribute.clearUpdateRanges();
-    attribute.addUpdateRange(0, activeRings * BODY_STRIDE * 3);
+    attribute.addUpdateRange(0, activeRings * stride * 3);
     attribute.needsUpdate = true;
   }
-  geometry.setDrawRange(0, Math.max(0, (activeRings - 1) * BODY_RADIALS * 6));
+  geometry.setDrawRange(0, Math.max(0, (activeRings - 1) * indicesPerRing));
   updateBodyGaps(geometry,bodyGaps);
 }
 
@@ -1516,21 +1522,11 @@ function animate(time) {
   requestAnimationFrame(animate);
   const rawDt = Math.max(0, (time - (animate.last ?? time)) / 1000);
   animate.last = time;
-  // Scale down the render target only when the phone repeatedly misses frames.
-  if (MOBILE && rawDt > 0 && rawDt < 0.25) {
-    animate.qualityTime ??= time;
-    animate.qualityTotal = (animate.qualityTotal || 0) + rawDt;
-    animate.qualityFrames = (animate.qualityFrames || 0) + 1;
-    if (time - animate.qualityTime > 2200 && animate.qualityFrames > 12) {
-      const averageFrame = animate.qualityTotal / animate.qualityFrames;
-      const previousScale = mobileScaleIndex;
-      if (averageFrame > 0.042 && mobileScaleIndex < mobileScales.length - 1) mobileScaleIndex++;
-      else if (averageFrame < 0.029 && mobileScaleIndex > 0) mobileScaleIndex--;
-      if (mobileScaleIndex !== previousScale) { setRenderScale(); renderer.setSize(innerWidth, innerHeight); }
-      animate.qualityTime = time; animate.qualityTotal = 0; animate.qualityFrames = 0;
-    }
-  } else if (rawDt >= 0.25) {
-    animate.qualityTime = time; animate.qualityTotal = 0; animate.qualityFrames = 0;
+  const playing=race?.joined ? race.playing : !paused && !gameOver && !mixer.open;
+  const quality=sampleRenderQuality(rawDt,playing && !document.hidden);
+  if (renderQuality!==quality) {
+    renderQuality=quality;
+    setRenderScale();
   }
   // Carry movement across slower mobile frames so the snake does not enter slow motion.
   const dt = Math.min(rawDt, 0.12);
@@ -1594,7 +1590,7 @@ function animate(time) {
       for (const {snake} of peers.values()) visiblePortalSeams.push(...(snake.portalSeams ?? []));
     } else visiblePortalSeams.push(...(state.portalSeams ?? []));
     portalEffects.draw(fxTime,visiblePortalSeams);
-    if (moving || !MOBILE) portalEffects.updateViews(renderer,scene,camera,time/1000,mobileScaleIndex);
+    if (moving || !MOBILE) portalEffects.updateViews(renderer,scene,camera,time/1000,renderQuality);
 
     if (waterPass) waterPass.update(time / 1000);
     if (composer) composer.render();
@@ -1989,8 +1985,7 @@ function clearRace() {
 function makePeer(slot) {
   let root=snakeRoot, head=headRoot, geometry=bodyGeometry, snake=state,tint,headTint,collar,lamp,effects,body,beamFx=soloBeam;
   if(slot!==mySlot) {
-    root=new THREE.Group();head=headRoot.clone();geometry=bodyGeometry.clone();beamFx=makeBeam();
-    geometry.index.array.set(continuousBodyIndex);
+    root=new THREE.Group();head=headRoot.clone();geometry=createBodyGeometry(MOBILE ? 8 : 14);beamFx=makeBeam();
     equipHeadCosmetic(head,cosmeticOf(slot));
     const dark=MAPS[currentMap].dark, skin=skinOf(slot);
     beamFx.tint(skinHex(skin)); // a rival's fire is recognisably theirs

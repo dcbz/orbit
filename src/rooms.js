@@ -263,23 +263,25 @@ export function setupRooms(game) {
         "Share room code " + code + " with a friend on this server.";
     }
   };
-  let lastInput = -1, latest = [0, 0], sendTimer = 0;
+  const latest=[0,0], neutral=[0,0,0], lastAxes=[0,0,0];
+  let lastInput=-Infinity, sendTimer=0;
   function pumpInput(time) {
     if (phase !== "playing" || !socket) return;
-    if (time - lastInput < 50) return;
-    lastInput = time;
     // Read the axes live, not last-frame values: in a frozen tab the rAF
     // loop never refreshes, but key events keep landing in the keyboard set.
-    const live = game.input ? game.input() : latest;
-    socket.send({
-      type: "steer",
-      x: dialog.open ? 0 : live[0],
-      y: dialog.open ? 0 : live[1],
-      b: dialog.open ? 0 : live[2] ?? 0,
-    });
+    const live = dialog.open ? neutral : game.input ? game.input() : latest;
+    const [x,y,b=0]=live;
+    const changed=Math.abs(x-lastAxes[0])>.012 || Math.abs(y-lastAxes[1])>.012 || b!==lastAxes[2];
+    if (time-lastInput<(changed ? 20 : 75)) return;
+    lastInput=time;
+    lastAxes[0]=x;lastAxes[1]=y;lastAxes[2]=b;
+    socket.send({type:"steer",x,y,b});
   }
   function steerTimer(on) {
-    if (on && !sendTimer) sendTimer = setInterval(() => pumpInput(performance.now()), 40);
+    if (on && !sendTimer) {
+      lastInput=-Infinity;
+      sendTimer=setInterval(()=>pumpInput(performance.now()),30);
+    }
     else if (!on && sendTimer) {
       clearInterval(sendTimer);
       sendTimer = 0;

@@ -4,12 +4,12 @@ import { PORTAL_DETAIL_LAYER } from './portal-camera.js';
 
 const GOLDEN_ANGLE = 2.399963;
 
-function grassClump(count, folded) {
+function grassClump(count, folded, mobile=false) {
   const positions = [], colors = [], indices = [];
   const root = new THREE.Color(0x275321), middle = new THREE.Color(0x559733);
   const tip = new THREE.Color(0x9cb951), color = new THREE.Color();
   const sides = folded ? [-1,0,1] : [-1,1];
-  const rows = folded ? [0,.5,1] : [0,.68];
+  const rows = folded ? (mobile ? [0,.62] : [0,.5,1]) : [0,.68];
   const stride = sides.length;
   for (let blade=0;blade<count;blade++) {
     const angle = blade*GOLDEN_ANGLE + (folded ? 1.17 : 0);
@@ -111,7 +111,7 @@ export function createMeadowGrass(radius, heightAt, clock, mobile) {
   lawn.boundingSphere.radius += .5; // Allow for the wind moving the blade tips.
 
   const detail = new THREE.InstancedMesh(
-    grassClump(mobile?4:6,true),grassMaterial(clock,blendRange),sites.length,
+    grassClump(mobile?4:6,true,mobile),grassMaterial(clock,blendRange),sites.length,
   );
   detail.name = 'Meadow grass detail';
   detail.layers.set(PORTAL_DETAIL_LAYER);
