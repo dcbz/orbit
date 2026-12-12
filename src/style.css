@@ -121,8 +121,18 @@ button:disabled { cursor:default; opacity:.48 }
 .map-option small { margin-top:1px; font-size:10px; color:#b7cbc2 }
 .map-check { margin-left:auto; color:var(--accent); opacity:0; font-size:16px }
 .map-option.active .map-check { opacity:1 }
-.class-option { min-height:56px }
-.class-option > span:first-child { flex:1 }
+.class-icon-definitions { position:absolute; width:0; height:0; overflow:hidden; pointer-events:none }
+.class-icon {
+  --class-color:#9cedc5;
+  display:grid; place-items:center; flex:none; width:44px; height:44px; border-radius:10px;
+  color:var(--class-color); border:1px solid color-mix(in srgb,var(--class-color),#213438 62%);
+  background:linear-gradient(150deg,color-mix(in srgb,var(--class-color),#102126 77%),#102126 90%);
+}
+.class-icon[data-ability="beam"] { --class-color:#ffa6b9 }
+.class-icon[data-ability="bomb"] { --class-color:#f7cb82 }
+.class-icon[data-ability="portal"] { --class-color:#c8b5ff }
+.class-icon svg { display:block; width:36px; height:36px }
+.class-option-label { flex:1; min-width:0 }
 .class-ability { margin-top:4px; color:#8fd8b6 }
 .class-passive { margin-top:2px; color:#8aa8ad }
 #ability-pill { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border:1px solid var(--line); border-radius:7px; background:rgb(16 35 38 / 88%); color:#dce9e0; font:650 9px var(--mono); letter-spacing:.14em; cursor:pointer }
@@ -380,7 +390,8 @@ dialog h2 { font-size:30px }
 .launch-label { display:grid; min-width:0; gap:3px }
 .launch-label small { color:#a7c2b9; font:650 10px/1.2 var(--mono); letter-spacing:.06em; text-transform:uppercase }
 .launch-label strong { display:block; color:#f4f7f2; font-size:13px; line-height:1.18 }
-.launch-class-icon { display:grid; place-items:center; width:30px; height:30px; border:1px solid #536f63; border-radius:8px; color:var(--accent); background:#203939; flex:none }
+.launch-class-icon { width:30px; height:30px; border-radius:8px }
+.launch-class-icon svg { width:24px; height:24px }
 .launch-arrow { color:var(--accent); margin-left:auto; font-size:19px; line-height:1 }
 #app[data-screen="title"] .menu-links { margin-top:8px }
 #app[data-screen="title"] .menu-links .audio-link { min-height:42px; margin:0; padding:10px 0; text-decoration:none; font-size:13px; font-weight:650 }
@@ -466,7 +477,9 @@ dialog h2 { font-size:30px }
   .map-picker, .class-picker { grid-template-columns:1fr }
   .selection-dialog .class-option { min-height:80px }
   .launch-option { min-height:55px; padding:7px; gap:4px }
-  .launch-option :is(.map-thumb,.launch-class-icon,.skin-swatch,.launch-arrow) { display:none }
+  .launch-option :is(.map-thumb,.skin-swatch,.launch-arrow) { display:none }
+  .launch-class-icon { width:23px; height:23px; border-radius:5px }
+  .launch-class-icon svg { width:19px; height:19px }
   .launch-label strong { font-size:12px }
   .launch-label small { font-size:9px }
   .launch-options { margin-top:15px; gap:5px }

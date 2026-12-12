@@ -1904,15 +1904,22 @@ nameField.addEventListener('input',()=>{
 });
 syncLook();
 if(soloSkin) applySoloSkin();
+const launchClassIcon=document.querySelector('.launch-class-icon');
+function setClassIcon(icon,ability) {
+  icon.dataset.ability=ability;
+  icon.querySelector('use').setAttribute('href','#class-icon-'+ability);
+}
 function syncClasses(){
   for (const button of document.querySelectorAll('.class-option')) {
     const selected=Number(button.dataset.cls)===soloClass;
     button.classList.toggle('active',selected);
     button.setAttribute('aria-pressed',String(selected));
   }
-  document.querySelector('#launch-class').textContent=classAt(soloClass).name;
+  const selectedClass=classAt(soloClass);
+  const ab=selectedClass.ability;
+  document.querySelector('#launch-class').textContent=selectedClass.name;
+  setClassIcon(launchClassIcon,ab.id);
   // The bottom-bar hint and the pill follow whichever key the chosen class uses.
-  const ab = classAt(soloClass).ability;
   const shot=ab.id==='portal'?'fire a portal':'drop a bomb';
   const keycap = { shift: '⇧', ' ': '␣', control: '⌃' }[ab.key] ?? ab.key;
   document.querySelector('#ability-key').textContent = keycap;
@@ -1929,8 +1936,12 @@ function setSoloClass(i){
 const classRow=document.querySelector('#snake-classes');
 for(const [i,c] of CLASSES.entries()) {
   const option=document.createElement('button');
-  option.className='map-option class-option';option.dataset.cls=i;
+  option.type='button';option.className='map-option class-option';option.dataset.cls=i;
+  const icon=launchClassIcon.cloneNode(true);
+  icon.classList.remove('launch-class-icon');
+  setClassIcon(icon,c.ability.id);
   const label=document.createElement('span');
+  label.className='class-option-label';
   const strong=document.createElement('strong');strong.textContent=c.name;
   const small=document.createElement('small');small.textContent=c.blurb;
   const ab=document.createElement('small');ab.className='class-ability';ab.textContent=c.ability.name+' — '+c.ability.text;
@@ -1939,7 +1950,7 @@ for(const [i,c] of CLASSES.entries()) {
   if(c.passive){const pa=document.createElement('small');pa.className='class-passive';pa.textContent=c.passive.name+' — '+c.passive.text;lines.push(pa);}
   label.append(...lines);
   const check=document.createElement('span');check.className='map-check';check.setAttribute('aria-hidden','true');check.textContent='✓';
-  option.append(label,check);
+  option.append(icon,label,check);
   option.addEventListener('click',()=>{setSoloClass(i);classDialog.close();});
   classRow.append(option);
 }
