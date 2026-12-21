@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { cubeState } from './cube-rules.js';
 
-export function createCubeScenery(mobile,reducedMotion,plate) {
+export function createCubeScenery(mobile,reducedMotion,plate,openings) {
   const root=new THREE.Group();
   root.name='Iron Reliquary';
   const clock={value:0},alarm={value:0};
@@ -54,6 +54,7 @@ export function createCubeScenery(mobile,reducedMotion,plate) {
     `,
   }));
   shell.name='Six moving pressure walls';
+  openings.attach(shell.material);
   root.add(shell);
 
   const positions=[],seeds=[];

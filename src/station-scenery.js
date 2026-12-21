@@ -176,7 +176,7 @@ function cargoFleets(root,mobile) {
   };
 }
 
-export function createStationScenery(blockers,mobile,reducedMotion,seed,panorama) {
+export function createStationScenery(blockers,mobile,reducedMotion,seed,panorama,openings) {
   const root = new THREE.Group();
   root.name='Kepler Ring';
   const lasers=createStationLasers(seed);
@@ -223,6 +223,7 @@ export function createStationScenery(blockers,mobile,reducedMotion,seed,panorama
     new THREE.MeshBasicMaterial({color:0x9cc7ff,side:THREE.DoubleSide,toneMapped:false}),
     new THREE.MeshBasicMaterial({color:0xc9aeff,side:THREE.DoubleSide,toneMapped:false}),
   ];
+  for (const material of [hull,deck,braces,glass,cool,light,...sectorLights]) openings.attach(material);
   const steps = mobile ? 6 : 8;
   function add(material,geometry) {
     if (!hullBatches.has(material)) hullBatches.set(material,[]);

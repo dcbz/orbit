@@ -89,7 +89,7 @@ function storefrontSigns() {
   return mesh;
 }
 
-export function createCityScenery(mobile,reducedMotion,panorama) {
+export function createCityScenery(mobile,reducedMotion,panorama,openings) {
   const root=new THREE.Group();
   root.name='City street and alleys';
   const boundary=createCityBoundary(reducedMotion);
@@ -239,16 +239,21 @@ export function createCityScenery(mobile,reducedMotion,panorama) {
   for (const z of [-36.6,36.6]) trim.push(detail(0,3.35,z,23,2.0,2.3,0x575d6c));
 
   const solids=[];
-  solids.push(batch('Brick buildings and pedestrian bridge',new THREE.BoxGeometry(),cityWall(),buildings));
+  const facade=cityWall();
+  openings.attach(facade);
+  solids.push(batch('Brick buildings and pedestrian bridge',new THREE.BoxGeometry(),facade,buildings));
   batch('Sidewalks and curbs',new THREE.BoxGeometry(),solid(0xffffff),concrete);
   batch('Crosswalks and lane paint',new THREE.BoxGeometry(),solid(0xffffff,{roughness:.89}),roadMarks);
-  batch('Cornices and fire escapes',new THREE.BoxGeometry(),solid(0xffffff,{roughness:.65}),trim);
+  const cornices=solid(0xffffff,{roughness:.65});
+  openings.attach(cornices);
+  batch('Cornices and fire escapes',new THREE.BoxGeometry(),cornices,trim);
   const glazing=solid(0xffffff,{roughness:.24,metalness:.11});
   glazing.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
       float warm=smoothstep(.045,.28,diffuseColor.r);
       totalEmissiveRadiance+=diffuseColor.rgb*(.15+warm*.72);`);
   };
+  openings.attach(glazing);
   batch('Windows and lit interiors',new THREE.BoxGeometry(),glazing,windows);
   batch('Roof vents',new THREE.BoxGeometry(),solid(0xffffff),roofStuff);
   batch('Street posts',new THREE.CylinderGeometry(.5,.5,1,8),solid(0xffffff,{metalness:.25}),pipes);

@@ -8,9 +8,8 @@ export function mouthRadius(angle) {
     radius + size * Math.sin(frequency * angle + phase), 1);
 }
 
-let texture;
-export function wallFractureTexture() {
-  if (texture) return texture;
+let fracture, glow;
+function paintFracture(luminous) {
   const canvas = document.createElement('canvas');
   canvas.width = 320;
   canvas.height = 256;
@@ -46,77 +45,112 @@ export function wallFractureTexture() {
     ctx.closePath();
     ctx.fill();
   }
-  for (const path of cracks) draw(path,'rgba(172,174,176,.44)',1.46,-1.6,-1.9);
-  for (const path of cracks) draw(path,'rgba(54,51,54,.72)',1.24,1.2,1.3);
-  for (const path of cracks) draw(path,'#131116',.81);
-  texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+  if (luminous) {
+    ctx.shadowBlur=8;
+    ctx.shadowColor='rgba(255,255,255,.55)';
+    for (const path of cracks) draw(path,'rgba(255,255,255,.52)',.55);
+    ctx.shadowBlur=0;
+    for (const path of cracks) draw(path,'rgba(255,255,255,.63)',.26);
+  } else {
+    for (const path of cracks) draw(path,'rgba(172,174,176,.44)',1.46,-1.6,-1.9);
+    for (const path of cracks) draw(path,'rgba(54,51,54,.72)',1.24,1.2,1.3);
+    for (const path of cracks) draw(path,'#131116',.81);
+  }
+  const texture=new THREE.CanvasTexture(canvas);
+  texture.colorSpace=THREE.SRGBColorSpace;
+  texture.anisotropy=4;
   return texture;
 }
+export const wallFractureTexture=()=>fracture ??=paintFracture(false);
+export const wallFractureGlow=()=>glow ??=paintFracture(true);
 
-export function createCaveFault() {
-  const entrance = { value:new THREE.Vector4(1,0,1,0) };
-  const exit = { value:new THREE.Vector4(1,0,1,0) };
-  const size = { value:new THREE.Vector2(1,1) };
-  const open = { value:0 };
-  const enabled = { value:0 };
-  const waves = mouthWaves.map(([amplitude,frequency,phase]) =>
+export function createTunnelApertures() {
+  const entrance={value:new THREE.Vector4()};
+  const exit={value:new THREE.Vector4()};
+  const entranceAxis={value:new THREE.Vector3()};
+  const exitAxis={value:new THREE.Vector3()};
+  const size={value:new THREE.Vector2(1,1)};
+  const open={value:0}, enabled={value:0};
+  const waves=mouthWaves.map(([amplitude,frequency,phase]) =>
     `${amplitude} * sin(${frequency.toFixed(1)} * a + ${phase})`).join(' + ');
-  const projection = `
+  const projection=/* glsl */`
     varying vec3 faultPosition;
     uniform vec4 faultEntrance, faultExit;
-    uniform vec2 faultSize;
-    uniform float faultOpen, faultEnabled;
-    vec2 faultCoordinates(vec4 seat) {
-      vec2 xz = faultPosition.xz;
-      float angle = atan(dot(xz, vec2(-seat.y, seat.x)), dot(xz, seat.xy));
-      return vec2(angle * seat.z, faultPosition.y - seat.w);
+    uniform vec3 faultEntranceAxis, faultExitAxis;
+    uniform float faultOpen;
+    vec3 faultCoordinates(vec4 seat, vec3 axis) {
+      vec2 offset=faultPosition.xz-seat.xz;
+      if (axis.z>.5) {
+        return vec3(dot(offset,vec2(axis.y,-axis.x)),faultPosition.y-seat.y,dot(offset,axis.xy));
+      }
+      vec2 radial=normalize(seat.xz), xz=faultPosition.xz;
+      float angle=atan(dot(xz,vec2(-radial.y,radial.x)),dot(xz,radial));
+      return vec3(angle*seat.w,faultPosition.y-seat.y,seat.w-length(xz));
     }
-    float faultMouth(vec2 offset) {
-      vec2 point = offset / vec2(${mouthWidth}, ${mouthHeight});
-      float a = atan(point.y, point.x);
-      return length(point) - (1.0 + ${waves});
+    bool faultMouth(vec3 offset) {
+      if (offset.z<-3.5 || offset.z>3.2) return false;
+      vec2 point=offset.xy/vec2(${mouthWidth},${mouthHeight});
+      if (any(greaterThan(abs(point),vec2(1.16)))) return false;
+      float a=atan(point.y,point.x);
+      return length(point)<1.0+${waves};
     }
   `;
-  function attach(material, depth=false) {
+  const cut=/* glsl */`
+    if (faultOpen>.5 && (faultMouth(faultCoordinates(faultEntrance,faultEntranceAxis))
+      || faultMouth(faultCoordinates(faultExit,faultExitAxis)))) discard;
+  `;
+  function attach(material,{cave=false}={}) {
     const compile=material.onBeforeCompile;
-    const cacheKey=material.customProgramCacheKey();
-    material.customProgramCacheKey=()=>cacheKey+'-cave-fault';
-    material.onBeforeCompile=shader=>{
-      compile(shader);
+    const key=material.customProgramCacheKey();
+    const custom=material.isShaderMaterial;
+    material.customProgramCacheKey=()=>key+(cave ? '-glowing-wall-fault' : '-tunnel-opening');
+    material.onBeforeCompile=function(shader,renderer) {
+      compile.call(this,shader,renderer);
       Object.assign(shader.uniforms,{
-        faultEntrance:entrance, faultExit:exit, faultSize:size, faultOpen:open, faultEnabled:enabled,
+        faultEntrance:entrance, faultExit:exit, faultEntranceAxis:entranceAxis, faultExitAxis:exitAxis, faultOpen:open,
       });
-      shader.vertexShader='varying vec3 faultPosition;\n'+shader.vertexShader.replace(
-        '#include <begin_vertex>', '#include <begin_vertex>\nfaultPosition = (modelMatrix * vec4(position,1.0)).xyz;');
-      shader.fragmentShader=projection+shader.fragmentShader.replace('#include <alphatest_fragment>',`
-        #include <alphatest_fragment>
-        if (faultOpen > .5 && (faultMouth(faultCoordinates(faultEntrance)) < 0.0
-          || faultMouth(faultCoordinates(faultExit)) < 0.0)) discard;
+      const position=/* glsl */`
+        vec4 faultVertex=vec4(position,1.0);
+        #ifdef USE_INSTANCING
+          faultVertex=instanceMatrix*faultVertex;
+        #endif
+        faultPosition=(modelMatrix*faultVertex).xyz;
+      `;
+      shader.vertexShader='varying vec3 faultPosition;\n'+(custom
+        ? shader.vertexShader.replace(/void\s+main\s*\(\s*\)\s*\{/,main=>main+position)
+        : shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>'+position));
+      const stage=custom ? '#include <colorspace_fragment>' : '#include <alphatest_fragment>';
+      shader.fragmentShader=projection+shader.fragmentShader.replace(stage,cut+stage);
+      if (!cave) return;
+      Object.assign(shader.uniforms,{faultSize:size,faultEnabled:enabled,
+        faultCrack:{value:wallFractureTexture()},faultGlow:{value:wallFractureGlow()}});
+      shader.fragmentShader=/* glsl */`
+        uniform sampler2D faultCrack,faultGlow;
+        uniform vec2 faultSize;
+        uniform float faultEnabled;
+      `+shader.fragmentShader.replace('#include <opaque_fragment>',`
+        vec2 faultUV=faultCoordinates(faultEntrance,faultEntranceAxis).xy/faultSize+.5;
+        if (faultEnabled>.5 && faultOpen<.5 && all(greaterThan(faultUV,vec2(0.0)))
+          && all(lessThan(faultUV,vec2(1.0)))) {
+          vec4 crack=texture2D(faultCrack,faultUV);
+          float seep=texture2D(faultGlow,faultUV).a;
+          outgoingLight*=mix(1.0,.125+3.9*crack.r,crack.a);
+          outgoingLight+=vec3(.067,.188,.255)*seep;
+        }
+        #include <opaque_fragment>
       `);
-      if (depth) return;
-      shader.uniforms.faultCrack={value:wallFractureTexture()};
-      shader.fragmentShader='uniform sampler2D faultCrack;\n'+shader.fragmentShader.replace(
-        '#include <opaque_fragment>',`
-          vec2 faultUV = faultCoordinates(faultEntrance) / faultSize + .5;
-          if (faultEnabled > .5 && faultOpen < .5 && all(greaterThan(faultUV, vec2(0.0)))
-            && all(lessThan(faultUV, vec2(1.0)))) {
-            vec4 crack = texture2D(faultCrack,faultUV);
-            outgoingLight *= mix(1.0, .125 + 3.9 * crack.r, crack.a);
-          }
-          #include <opaque_fragment>
-        `);
     };
   }
-  function set(plan, opened=false) {
+  function set(plan) {
     enabled.value=Number(Boolean(plan));
-    open.value=Number(Boolean(plan) && opened);
+    open.value=Number(Boolean(plan?.open));
     if (!plan) return;
-    for (const [uniform,place] of [[entrance,plan.entry],[exit,plan.exit]]) {
-      uniform.value.set(Math.cos(place.bearing),Math.sin(place.bearing),place.radius,place.position.y);
+    for (const [center,axis,place] of [[entrance,entranceAxis,plan.entry],[exit,exitAxis,plan.exit]]) {
+      const {x,y,z}=place.position;
+      center.value.set(x,y,z,Math.hypot(x,z));
+      axis.value.set(place.normal.x,place.normal.z,Number(place.flat));
     }
     size.value.set(plan.entry.wide,plan.entry.tall);
   }
-  return { attach, set };
+  return {attach,set};
 }

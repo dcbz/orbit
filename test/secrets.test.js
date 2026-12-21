@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { blockerAt, createArenaLayout, terrainHit } from "../src/arena-layout.js";
 import { outsideArena } from "../src/arena-shape.js";
 import {
-  TUNNEL, WALL, blastOpensWall, cakeSpot, planWall, rideAt, tunnelCurve,
+  TUNNEL, WALL, advanceTunnelRide, blastOpensWall, cakeSpot, planWall, rideAt, slideWall, tunnelCurve,
 } from "../src/cracked-walls.js";
+import { cubeState } from "../src/cube-rules.js";
 import {
   BOMB, CAKE, HARVEST_CAKE_BONUS, CAKE_LENGTH, CAKE_RESPAWN_SECONDS, CLASSES,
   RACE_COUNTDOWN_SECONDS,
@@ -68,6 +69,14 @@ test("every habitat hides one flush cut, and both ends of its slide are somewher
         assert.ok(!outsideArena(map, rideAt(wall, at).position, .2),
           `${map}/${seed} ride starts and ends inside the arena`);
       }
+      const exit=advanceTunnelRide(wall,{progress:1,runout:0},1);
+      assert.ok(exit.done);
+      for (let distance=0;distance<=2;distance+=.5) {
+        const point={x:exit.position.x+exit.direction.x*distance,y:exit.position.y,
+          z:exit.position.z+exit.direction.z*distance};
+        assert.equal(outsideArena(map,point,.45),false,`${map}/${seed} gives back control inside the boundary`);
+        assert.equal(terrainHit(map,blockers,point,.42),null,`${map}/${seed} has a clear exit lane`);
+      }
       // Planned twice from the same arena it is the same wall twice, which is how
       // the simulation and every client agree on it with nothing on the wire but
       // whether the hole is open.
@@ -97,12 +106,12 @@ test("a blast reaches a cut from further than it singes a snake, and no further"
  * mode is Harvest because a slide is a flight at a wall, and Deathsnake would call
  * the practice run a crash.
  */
-function secretRace(t, map = "ice", open = true) {
+function secretRace(t, map = "ice", open = true, mode) {
   let time = 1000;
   t.mock.method(performance, "now", () => time);
   const messages = [[], []];
   const race = createRace("SEC001", map,
-    (seat, message) => messages[seat].push(structuredClone(message)));
+    (seat, message) => messages[seat].push(structuredClone(message)),mode);
   race.add(0, undefined, undefined, undefined, { cls: bomber });
   race.add(1, undefined, undefined, undefined, { cls: 0 });
   const park = () => {
@@ -274,6 +283,31 @@ test("the rival rides the same hole, so the secret is nobody's own", t => {
   for (let i = 0; i < 120 && rival.slide; i++) advance(1);
   const exit = mouthOf(wall.exit);
   assert.ok(Math.hypot(rival.x - exit.x, rival.z - exit.z) < 18, "and out of the far wall they come");
+});
+
+test("Deathsnake hands back a long snake inside the Reliquary during and after contraction", t=>{
+  const {race,caster,rival,wall,take,place,inFront,facing,advance,until,last}=secretRace(t,"cube",true,"deathsnake");
+  take(wall);
+  for (const time of [14,85,91]) {
+    race.state.elapsed=time*30;
+    const {half}=cubeState(time);
+    slideWall(wall,half);
+    const track=tunnelCurve(wall);
+    assert.equal(outsideArena("cube",wall.mouth,.6,half),false);
+    assert.equal(outsideArena("cube",track.getPointAt(1),.6,half),false);
+    place(caster,inFront(wall,4),facing(wall.entry.normal));
+    caster.extra=90;
+    const parkRival=()=>place(rival,{x:0,y:-4,z:-1},0);
+    assert.ok(until(()=>caster.slide,25,parkRival),"the entry moves inward with the wall");
+    assert.ok(until(()=>!caster.slide,110,parkRival),"the ride returns control");
+    assert.equal(race.state.phase,"playing");
+    assert.ok(!outsideArena("cube",caster,4,cubeState(race.state.elapsed/30).half));
+    assert.ok(caster.x>-half+4);
+    advance(12,parkRival);
+    assert.ok(caster.trail.some(point=>point.tunnel && outsideArena("cube",point,0,
+      cubeState(race.state.elapsed/30).half)),"body still follows the part of the tube outside the box");
+    assert.equal(last(0,"lobby").phase,"playing","resuming regular flight does not crash into the tail");
+  }
 });
 
 test("a cake bakes again every 1:30 and a new round puts the stone back", t => {

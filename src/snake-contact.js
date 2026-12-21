@@ -23,10 +23,10 @@ export function seedTrail(p) {
   }));
 }
 
-export function recordTrail(p) {
+export function recordTrail(p,tunnel=false) {
   const last = p.trail[0];
   if (Math.hypot(p.x - last.x, p.y - last.y, p.z - last.z) >= sampleDistance) {
-    p.trail.unshift(point(p));
+    p.trail.unshift(tunnel ? { ...point(p), tunnel:true } : point(p));
     if (p.trail.length > maxSamples) p.trail.pop();
   }
 }
@@ -161,7 +161,8 @@ export function portalTrailForReconnect(p,includeBody=false) {
   for (const to of p.trail) {
     if (to.portalBreak) split=true;
     else arc+=Math.hypot(to.x-from.x,to.y-from.y,to.z-from.z);
-    path.push([Math.round(to.x*100),Math.round(to.y*100),Math.round(to.z*100),...(to.portalBreak ? [to.portalGates] : [])]);
+    path.push([Math.round(to.x*100),Math.round(to.y*100),Math.round(to.z*100),
+      ...(to.tunnel ? [null,1] : to.portalBreak ? [to.portalGates] : [])]);
     if (arc>bodyEnd(p.length)+.7) break;
     from=to;
   }

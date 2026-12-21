@@ -191,7 +191,7 @@ function addDust(root,clock,mobile) {
   root.add(new THREE.Points(geometry,material));
 }
 
-export function createTombScenery(blockers,mobile,reducedMotion,muralTexture,sandTexture,limestoneTexture) {
+export function createTombScenery(blockers,mobile,reducedMotion,muralTexture,sandTexture,limestoneTexture,openings) {
   const root = new THREE.Group();
   root.name = 'Tomb of the Sun';
   const clock = {value:0};
@@ -202,6 +202,8 @@ export function createTombScenery(blockers,mobile,reducedMotion,muralTexture,san
   const relief = new THREE.MeshStandardMaterial({map:friezeTexture(),roughness:.78,
     emissive:0x45321b,emissiveIntensity:.28});
   relief.userData.ownsMap = true;
+  openings.attach(stone);
+  openings.attach(relief);
   const bronze = new THREE.MeshStandardMaterial({color:0x976034,roughness:.37,metalness:.52});
   const gold = new THREE.MeshStandardMaterial({color:0xe4a44f,roughness:.39,metalness:.42,
     emissive:0x723804,emissiveIntensity:.21});

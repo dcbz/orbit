@@ -4,7 +4,7 @@ import { blockerAt, terrainHit } from './arena-layout.js';
 import { BOMB } from './race-rules.js';
 import { CITY_BUILDINGS } from './city-rules.js';
 import { CUBE_HALF } from './cube-rules.js';
-import { mouthHeight, mouthRadius, mouthWidth, wallFractureTexture } from './wall-fracture.js';
+import { mouthHeight, mouthRadius, mouthWidth, wallFractureGlow, wallFractureTexture } from './wall-fracture.js';
 
 // Every habitat has one wall that has been cut into, and the only key is a bomb
 // going off beside it. The cut is flush with the standing wall and wears its skin,
@@ -30,7 +30,10 @@ export const WALL = {
 // anybody a speed modifier they keep. `out` is how far behind the wall face the
 // tube runs: past the shell's own thickness, so a ride leaves the map, follows the
 // outside of the habitat, and comes back in through the far hole.
-export const TUNNEL = { speed: 62, radius: 2.6, out: 9.5, lift: 3.6, catch: 3.2 };
+export const TUNNEL = {
+  speed:62, radius:2.6, out:9.5, lift:3.6, catch:3.2,
+  exitRun:4.5, exitSpeed:18, exitGrace:.35,
+};
 
 // Where the cut is worth hiding, described in the terms that habitat's wall is
 // actually built with: a bearing and a height on a shell, a hull or a room face,
@@ -47,7 +50,7 @@ const SEATS = {
   ice: { in: { bearing: 5.62, y: -7.4, tall: 7.2 }, out: { bearing: 3.5, y: -7.8, tall: 7.2 } },
   station: { in: { bearing: .48, y: -1.6 }, out: { bearing: 2.62, y: 2.2 } },
   tomb: { in: { bearing: Math.PI / 2, y: -3.4 }, out: { bearing: 4.1, y: -5.6 } },
-  cube: { in: { bearing: .34, y: -3.6 }, out: { bearing: 2.5, y: 2.4 } },
+  cube: { in: { bearing: .34, y: -3.6 }, out: { bearing: 2.76, y: 2.4 } },
   city: {
     in: { building: 4, face: 'x', sign: -1, y: -3.8 },
     out: { building: 2, face: 'x', sign: 1, y: -4.6 },
@@ -82,10 +85,14 @@ function spot(map, seat, shift, half) {
   }
   const bearing = seat.bearing + (shift ?? 0);
   const radius = boundary(map, bearing, seat.y, half);
-  const normal = { x: -Math.cos(bearing), y: 0, z: -Math.sin(bearing) };
+  const x=Math.cos(bearing), z=Math.sin(bearing);
+  const flat=map==='cube'||map==='tomb';
+  const normal = flat
+    ? { x:Math.abs(x)>Math.abs(z) ? -Math.sign(x) : 0, y:0, z:Math.abs(x)>Math.abs(z) ? 0 : -Math.sign(z) }
+    : { x:-x,y:0,z:-z };
   return {
-    map, flat: false, bearing, radius, wide: WALL.width, tall: seat.tall ?? WALL.height,
-    position: { x: Math.cos(bearing) * radius, y: seat.y, z: Math.sin(bearing) * radius },
+    map, flat, bearing, radius, wide: WALL.width, tall: seat.tall ?? WALL.height,
+    position: { x:x*radius, y:seat.y, z:z*radius },
     normal, right: { x: normal.z, y: 0, z: -normal.x },
   };
 }
@@ -106,7 +113,15 @@ function surfacePoint(place, s, t, out, half) {
   };
 }
 
-const mouthOf = place => surfacePoint(place, 0, 0, WALL.stand);
+const mouthOf = (place, half) => surfacePoint(place,0,0,WALL.stand,half);
+
+function exitLaneClear(map, blockers, exit, half) {
+  for (let distance=0;distance<=TUNNEL.exitRun+2.5;distance+=.5) {
+    const point=surfacePoint(exit,0,0,WALL.stand+distance,half);
+    if (outsideArena(map,point,.65,half)||terrainHit(map,blockers,point,.65)) return false;
+  }
+  return true;
+}
 
 // The cut has to be somewhere a snake can fly to and nowhere a boulder has already
 // buried. The mouth is probed, and so are four points spread across the face of it,
@@ -154,11 +169,12 @@ export function planWall(map, blockers, half) {
       // The far mouth is the authored swing between the two seats, applied to
       // wherever the entry ended up, plus a hop along the wall if that is buried.
       const swing = seat.out.bearing - seat.in.bearing;
-      for (const hop of [0, .5, -.5, 1, -1, 1.5, -1.5, 2, -2, 2.6, -2.6]) {
+      const exitLifts=map==='garden' ? [0,2.5,4.5] : [0];
+      for (const raise of exitLifts) for (const hop of [0, .5, -.5, 1, -1, 1.5, -1.5, 2, -2, 2.6, -2.6]) {
         const exitSeat = seat.out.building === undefined
           ? {
             bearing: entry.bearing + swing + hop,
-            y: seat.out.y + lift * .5,
+            y: seat.out.y + lift * .5 + raise,
           }
           : { ...seat.out, building: (seat.out.building + round) % houses };
         const exit = spot(map, exitSeat, 0, half);
@@ -171,10 +187,11 @@ export function planWall(map, blockers, half) {
         // Reliquary's own stones and the city's buildings do not veto it; every
         // other habitat is checked against its terrain, because a tube that ends
         // inside a boulder is not a tunnel.
-        if (!fits(map, map === 'city' || map === 'cube' ? [] : blockers, exit, half)) continue;
+        if (!fits(map,blockers,exit,half)||!exitLaneClear(map,blockers,exit,half)) continue;
+        const mouth=mouthOf(entry,half);
         return {
           map, seat, seats: { entry: entrySeat, exit: exitSeat, step, hop }, half,
-          entry, exit, mouth: mouthOf(entry), position: mouthOf(entry),
+          entry, exit, mouth, position:mouth,
           open: false, cakeId: null, nextAt: 0, curve: null,
         };
       }
@@ -192,7 +209,7 @@ export function slideWall(wall, half) {
   wall.entry = spot('cube', entry, step, half);
   wall.exit = spot('cube', exit, 0, half);
   wall.half = half;
-  wall.mouth = wall.position = mouthOf(wall.entry);
+  wall.mouth = wall.position = mouthOf(wall.entry,half);
   wall.curve = null;
   return true;
 }
@@ -243,8 +260,8 @@ export function tunnelCurve(wall) {
     return ring(bearing, height, TUNNEL.out * .55);
   });
   wall.curve = new THREE.CatmullRomCurve3([
-    v(mouthOf(entry)), v(outside(entry, TUNNEL.out * .8)), ...arc.map(v),
-    v(outside(exit, TUNNEL.out * .8)), v(mouthOf(exit)),
+    v(wall.mouth), v(outside(entry,0)), v(outside(entry,TUNNEL.out*.8)), ...arc.map(v),
+    v(outside(exit,TUNNEL.out*.8)), v(outside(exit,0)), v(mouthOf(exit,wall.half)),
   ], false, 'centripetal');
   return wall.curve;
 }
@@ -266,6 +283,25 @@ export function rideAt(wall, distance) {
   };
 }
 
+// Progress along the glass is relative to its current length. During a
+// contraction the track and both of its mouths move beneath the rider.
+export function advanceTunnelRide(wall, ride, dt) {
+  const length=tunnelCurve(wall).getLength();
+  const travel=dt*TUNNEL.speed;
+  const remaining=(1-ride.progress)*length;
+  if (travel<remaining) {
+    ride.progress+=travel/length;
+    return rideAt(wall,ride.progress*length);
+  }
+  ride.progress=1;
+  ride.runout=Math.min(TUNNEL.exitRun,ride.runout+(travel-remaining)/TUNNEL.speed*TUNNEL.exitSpeed);
+  return {
+    position:surfacePoint(wall.exit,0,0,WALL.stand+ride.runout,wall.half),
+    direction:wall.exit.normal,
+    done:ride.runout>=TUNNEL.exitRun,
+  };
+}
+
 const v = ({ x, y, z }) => new THREE.Vector3(x, y, z);
 const AXIS_Y = new THREE.Vector3(0, 1, 0);
 
@@ -277,16 +313,29 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
   const cavern = map === 'crystal';
   const seal = cavern ? null : new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial({
     map:wallFractureTexture(), side:THREE.DoubleSide, roughness:.92,
+    emissiveMap:wallFractureGlow(), emissive:map==='cube'||map==='tomb' ? 0xffb164 : 0x88dae9,
+    emissiveIntensity:.42,
     transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2,
   }));
   if (seal) {
     seal.name = 'Wall fracture';
+    seal.material.onBeforeCompile=shader=>{
+      shader.fragmentShader=shader.fragmentShader
+        .replace('#include <map_fragment>',`
+          #include <map_fragment>
+          diffuseColor.a=max(diffuseColor.a,texture2D(emissiveMap,vEmissiveMapUv).a*.34);
+        `)
+        .replace('#include <emissivemap_fragment>',`
+          vec4 seep=texture2D(emissiveMap,vEmissiveMapUv);
+          totalEmissiveRadiance*=seep.rgb*seep.a;
+        `);
+    };
     root.add(seal);
   }
   const stone = new THREE.MeshStandardMaterial({
     color:tint, map:rockMap, vertexColors:true, roughness:.94, side:THREE.DoubleSide,
   });
-  const entrances = Array.from({length:cavern?2:1},()=>{
+  const entrances = Array.from({length:2},()=>{
     const mesh = new THREE.Mesh(new THREE.BufferGeometry(),stone);
     mesh.name = 'Broken rock';
     mesh.visible = false;
@@ -301,19 +350,19 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
   // the ribs are what make it read as glass rather than as a hole in the world.
   const glass = new THREE.Mesh(
     new THREE.BufferGeometry(),
-    new THREE.MeshPhysicalMaterial({
-      color: 0xcfefff, transparent: true, opacity: cavern ? .10 : .18, roughness: .17, metalness: 0,
-      side: THREE.DoubleSide, depthWrite: false, clearcoat: .25,
+    new THREE.MeshBasicMaterial({
+      color:0x6eabbf, transparent:true, opacity:.045,
+      side:THREE.DoubleSide, depthWrite:false,
     }));
   const ribs = new THREE.Mesh(
     new THREE.BufferGeometry(),
     new THREE.MeshBasicMaterial({
-      map: ribbing(), transparent: true, opacity: cavern ? .28 : .56, side: THREE.DoubleSide,
+      map: ribbing(), transparent: true, opacity: cavern ? .23 : .39, side: THREE.DoubleSide,
       depthWrite: false, blending: THREE.AdditiveBlending,
     }));
   const rail = new THREE.LineSegments(
     new THREE.BufferGeometry(),
-    new THREE.LineBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: .5 }));
+    new THREE.LineBasicMaterial({ color:0x83e5ef, transparent:true, opacity:.64, depthWrite:false }));
   const carriage = new THREE.Group();
   carriage.add(glass, ribs, rail);
   carriage.visible = false;
@@ -347,8 +396,9 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
       for (let rung = 0; rung <= steps; rung++) {
         const at = Math.min(1, rung / steps);
         const here = curve.getPointAt(at), along = curve.getTangentAt(at);
-        const across = new THREE.Vector3().crossVectors(along, AXIS_Y).normalize()
-          .applyAxisAngle(along, side * Math.PI * .4);
+        const right = new THREE.Vector3().crossVectors(along,AXIS_Y).normalize();
+        const across=right.clone().multiplyScalar(side*.71)
+          .addScaledVector(new THREE.Vector3().crossVectors(right,along),-.71);
         const point = here.clone().addScaledVector(across, TUNNEL.radius * .92);
         if (previous) points.push(previous.x, previous.y, previous.z, point.x, point.y, point.z);
         previous = point;
@@ -360,7 +410,11 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
   };
   function shapeEntrance(mesh, place) {
     mesh.geometry.dispose();
-    mesh.geometry = rockMouth(place, wall.half, cavern);
+    mesh.geometry = rockMouth(place,wall.half);
+  }
+  function shapeEntrances(plan) {
+    shapeEntrance(entrances[0],plan.entry);
+    shapeEntrance(entrances[1],plan.exit);
   }
   return {
     root,
@@ -369,8 +423,7 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
       wall = plan;
       if (seal && !open) putFracture(seal,plan.entry,plan.half);
       if (!open) return;
-      shapeEntrance(entrances[0],plan.entry);
-      if (cavern) shapeEntrance(entrances[1],plan.exit);
+      shapeEntrances(plan);
       // The wall tracks every step. A fraction of a metre is enough before
       // rebuilding the much longer glass tube during a contraction.
       if (Math.abs(plan.half-tunnelHalf) >= .18) lay(plan);
@@ -379,8 +432,7 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
       if (open || !wall) return;
       open = true;
       if (seal) seal.visible = false;
-      shapeEntrance(entrances[0],wall.entry);
-      if (cavern) shapeEntrance(entrances[1],wall.exit);
+      shapeEntrances(wall);
       for (const mesh of entrances) mesh.visible = true;
       lay(wall);
       carriage.visible = true;
@@ -422,10 +474,9 @@ function putFracture(mesh,place,half) {
   geometry.computeBoundingSphere();
 }
 
-function rockMouth(place, half, cavern) {
+function rockMouth(place, half) {
   const position=[], color=[], uv=[], indices=[], steps=40;
-  const rings=cavern ? [[1.06,.12,.96],[.96,-.27,.83],[.88,-.96,.70],[.88,-2.6,.52]]
-    : [[1.09,.13,1],[1,.38,.87],[.88,.25,.38],[.71,.17,.15],[0,.16,.08]];
+  const rings=[[1.06,.12,.96],[.96,-.27,.83],[.88,-.96,.70],[.88,-2.6,.52]];
   for (const [ring,[size,depth,shade]] of rings.entries()) for (let i=0;i<=steps;i++) {
     const angle=i/steps*TAU, edge=mouthRadius(angle);
     const x=Math.cos(angle)*mouthWidth*edge*size, y=Math.sin(angle)*mouthHeight*edge*size;
@@ -461,15 +512,15 @@ function ribbing() {
     const at = (around / node.height) * TAU;
     // Bright on the shoulders of the tube, dark where you see straight through the
     // middle of it and where it turns away underneath.
-    const sheen = Math.pow(Math.abs(Math.cos(at)), 3) * .5 + .05;
+    const sheen = Math.pow(Math.abs(Math.cos(at)), 3) * .09 + .02;
     ctx.fillStyle = `rgba(186,238,255,${sheen.toFixed(3)})`;
     ctx.fillRect(0, around, node.width, 1);
   }
   const edge = 4;
   const band = ctx.createLinearGradient(0, 0, edge, 0);
   band.addColorStop(0, 'rgba(140,214,246,0)');
-  band.addColorStop(.4, 'rgba(224,251,255,.9)');
-  band.addColorStop(.75, 'rgba(150,212,238,.35)');
+  band.addColorStop(.4, 'rgba(224,251,255,.58)');
+  band.addColorStop(.75, 'rgba(150,212,238,.21)');
   band.addColorStop(1, 'rgba(140,214,246,0)');
   ctx.fillStyle = band;
   ctx.fillRect(0, 0, edge, node.height);

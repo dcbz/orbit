@@ -38,7 +38,7 @@ import { STATION_BOUNDS, stationCargoHit, stationFruit, stationSlipstream } from
 import { createStationLasers } from "./station-lasers.js";
 import { addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView, shrinkCubePortals } from "./portal-rules.js";
 import { CUBE_BODY_CLEARANCE, CUBE_FRUIT_CLEARANCE, cubeFruitSpot, cubeOpening, cubeState, slideCubeTrail, slideIntoCube } from "./cube-rules.js";
-import { TUNNEL, blastOpensWall, cakeSpot, canEnterTunnel, planWall, rideAt, slideWall } from "./cracked-walls.js";
+import { TUNNEL, advanceTunnelRide, blastOpensWall, cakeSpot, canEnterTunnel, planWall, slideWall } from "./cracked-walls.js";
 
 const dt = 1 / 30;
 const habitats = ["reef", "garden", "crystal", "ice", "city", "tomb", "station", "cube"];
@@ -214,7 +214,8 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         // the wrong rule for the two seconds of a slide.
         ...(p.slide ? { slide: 1 } : {}),
         ...(p.portals?.readyAt>time ? { portalCd:p.portals.readyAt-time } : {}),
-        ...(recipient!==undefined && (cube || p.trail.some(point=>point.portalBreak)) ? {portalTrail:portalTrailForReconnect(p,cube)} : {}),
+        ...(recipient!==undefined && (cube || p.slide || p.trail.some(point=>point.portalBreak))
+          ? {portalTrail:portalTrailForReconnect(p,cube || !!p.slide)} : {}),
         ...(p.knockoutCount ? { knockouts:[p.pirateSeries,p.knockoutCount] } : {}),
         cd: Math.max(0, Math.ceil((p.readyAt - room.elapsed) / 30)),
         // The chain ring is drawn by the client, so the chain clock has to come from
@@ -399,34 +400,30 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     wall.cakeId = item.id;
     publish(room, "drop", { item: { ...item } });
   }
-  /**
-   * The hole is a slide once the cake is off it, and it is open to everybody in the
-   * room: the cost of a ride is somebody's bomb and somebody's fruit, not a class
-   * kit. Returns the wall a snake is flying into, and takes the ride away from one
-   * that has finished it.
-   */
   function slideFor(player) {
     if (player.slide) {
-      player.slide.at += TUNNEL.speed * dt;
-      const ride = rideAt(player.slide.wall, player.slide.at);
+      const ride=advanceTunnelRide(player.slide.wall,player.slide,dt);
       Object.assign(player, ride.position);
       player.yaw = Math.atan2(ride.direction.x, -ride.direction.z);
       player.pitch = Math.asin(clamp(ride.direction.y, -1, 1));
-      if (ride.done) player.slide = null;
-      return ride.position;
+      if (ride.done) {
+        player.slide=null;
+        player.grace=Math.ceil(TUNNEL.exitGrace/dt);
+        Object.assign(player.previous,ride.position);
+      }
+      return;
     }
     // A snake still blinking back in at its nest is not choosing anything.
-    if (player.grace) return null;
+    if (player.grace) return;
     const facing = { x:Math.sin(player.yaw)*Math.cos(player.pitch),
       y:Math.sin(player.pitch), z:-Math.cos(player.yaw)*Math.cos(player.pitch) };
     for (const wall of walls) {
       // A cake in the mouth is a fruit to stop for, not a ride to take.
       if (!wall.open || wall.cakeId !== null || !canEnterTunnel(wall,player,facing)) continue;
-      player.slide = { wall, at: 0 };
+      player.slide = {wall,progress:0,runout:0};
       publish(room, "tunnel", { slot: player.slot, at: { ...wall.mouth } });
-      return wall.mouth;
+      return;
     }
-    return null;
   }
   function beamBurns(players) {
     // A beam is a ray, not an area. Whatever is held on the line pays 5/3 of
@@ -617,10 +614,10 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       // two fuel tanks - points and length together - and only die when both
       // run dry (Deathsnake stays length-only, because its purse is a
       // tiebreaker rather than fuel). Beam's tanks are twice as leaky.
-      p.beam = !!p.boost && a.id === "beam" && (mode === "deathsnake"
+      p.beam = !p.slide && !!p.boost && a.id === "beam" && (mode === "deathsnake"
         ? p.length > (a.min ?? 6)
         : p.score > 0 || p.length > (a.min ?? 6));
-      p.boosting = !!p.boost && a.id === "boost" && (mode === "deathsnake"
+      p.boosting = !p.slide && !!p.boost && a.id === "boost" && (mode === "deathsnake"
         ? p.length > (a.min ?? 6)
         : p.score > 0 || p.length > (a.min ?? 6));
       // The one hard negative: a firing snake is a freight train. Full speed,
@@ -679,15 +676,12 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         if (spent) { p.burn -= spent; p.burned += spent; }
       }
     }
-    frost?.step(time,players);
-    const burned = beamBurns(players), attackers = new Map();
-    const hits = snakeContacts(players.filter(player => !player.slide), mode === "deathsnake", attackers);
-    for (const p of players) {
-      // A rider is inside the wall, so the boundary and the terrain it was fired
-      // through cannot be what kills them; everything they can still see - traffic,
-      // a Sun Ward, a patrol, a rival's body - keeps its full say.
-      const blocked = p.slide ? null
-        : outsideArena(room.map,p,.45,half) ? "wall" : terrainHit(room.map,blockers,p,.42)
+    const inArena=players.filter(player=>!player.slide);
+    frost?.step(time,inArena);
+    const burned = beamBurns(inArena), attackers = new Map();
+    const hits = snakeContacts(inArena, mode === "deathsnake", attackers);
+    for (const p of inArena) {
+      const blocked = outsideArena(room.map,p,.45,half) ? "wall" : terrainHit(room.map,blockers,p,.42)
         || (movingHit && !p.grace && movingHit(p,time) ? (station ? "cargo" : "traffic") : null)
         || (tomb && !p.grace && sunWardHit(p,time) ? "sunward" : null)
         || (!p.grace && stationLasers?.hit(p.previous,p,time-dt,time,p.portalApproach) ? "station-laser" : null);
@@ -704,7 +698,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       hits.set(slot,"burned");
       attackers.set(slot,attacker);
     }
-    if (bombs.size) detonateBombs(players,hits,attackers);
+    if (bombs.size) detonateBombs(inArena,hits,attackers);
     // Phase and Steel ride out whatever they touched; the danger resumes the
     // moment the ability lapses, so phasing into a wall is still fatal.
     for (const p of players)
@@ -743,7 +737,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         p.chain = 0; // a crash breaks the chain, like everything else does
         continue;
       }
-      recordTrail(p);
+      recordTrail(p,!!p.slide);
       if (cube && !p.slide) slideIntoCube(p.trail[0],half-CUBE_BODY_CLEARANCE);
       for (let index=0; index<room.items.length; index++) {
         const item = room.items[index];
@@ -954,7 +948,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
         lobby(room);
         return;
       }
-      if (msg.type === "act" && room.phase === "playing" && !room.countdown) {
+    if (msg.type === "act" && room.phase === "playing" && !room.countdown && !p.slide) {
         const ability=classAt(p.cls).ability.id;
         if (ability==="portal") {
           p.portals ??= createPortalPair(p.slot);

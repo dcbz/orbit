@@ -31,7 +31,7 @@ export function slideIntoCube(point,limit) {
 
 export function slideCubeTrail(trail,half) {
   const limit=half-CUBE_BODY_CLEARANCE;
-  for (const point of trail) slideIntoCube(point,limit);
+  for (const point of trail) if (!point.tunnel) slideIntoCube(point,limit);
 }
 
 export function cubeOpening(slot,half=CUBE_HALF) {

@@ -54,7 +54,8 @@ import { createWardrobePreview } from './wardrobe-preview.js';
 import { createWardrobe, skinName, skinSwatch } from './wardrobe.js';
 import { createLetterHunt, createLetterRoute, LETTER_HUNTS, SNAKE_LETTERS } from './letter-hunt.js';
 import { createLetterPickups } from './letter-pickups.js';
-import { TUNNEL, blastOpensWall, cakeSpot, canEnterTunnel, createCrackedWall, planWall, rideAt, slideWall } from './cracked-walls.js';
+import { TUNNEL, advanceTunnelRide, blastOpensWall, cakeSpot, canEnterTunnel, createCrackedWall, planWall, slideWall } from './cracked-walls.js';
+import { createTunnelApertures } from './wall-fracture.js';
 import { createRenderQuality } from './render-quality.js';
 import { createImageAssets, textureURL } from './image-assets.js';
 
@@ -175,7 +176,8 @@ function surface(name, repeatX, repeatY) {
   return surfaces.get(key);
 }
 
-const habitat=createHabitat(scene,world,surface,MOBILE,textureLoader);
+const tunnelApertures=createTunnelApertures();
+const habitat=createHabitat(scene,world,surface,MOBILE,textureLoader,tunnelApertures);
 const cameraGuard=createCameraGuard();
 
 const snakeRoot = new THREE.Group();
@@ -335,6 +337,7 @@ function clearMap(retiredMaterials) {
   bombEffects.clear();
   resetPortals();
   soloWall=null;
+  tunnelApertures.set(null);
   frostEffects=null;
   sidewalkCats?.dispose(retiredMaterials);
   cityScenery=sidewalkCats=tombScenery=stationScenery=cubeScenery=raceArenaClock=movingHit=null;
@@ -528,11 +531,11 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     }),stalEntries,e=>e);
   }
   if (key==='cube') {
-    cubeScenery=createCubeScenery(MOBILE,reducedMotion,surface('cube-plate',1,1));
+    cubeScenery=createCubeScenery(MOBILE,reducedMotion,surface('cube-plate',1,1),tunnelApertures);
     world.add(cubeScenery.root);
     mapVisuals.push(cubeScenery.root);
   } else if (key==='city') {
-    cityScenery=createCityScenery(MOBILE,reducedMotion,surface('after-hours-panorama',1,1));
+    cityScenery=createCityScenery(MOBILE,reducedMotion,surface('after-hours-panorama',1,1),tunnelApertures);
     sidewalkCats=createSidewalkCats(world,MOBILE,stages.at(-1).hazards);
     sidewalkCats.update(0,reducedMotion);
     world.add(cityScenery.root);
@@ -541,12 +544,12 @@ function buildMap(key,seed,retiredMaterials,preloading=false) {
     movingHit=cityTrafficHit;
   } else if (key==='tomb') {
     tombScenery=createTombScenery(blockers,MOBILE,reducedMotion,
-      surface('tomb-sun-mural',1,1),surface('tomb-sand',1,1),surface('tomb-limestone',1,1));
+      surface('tomb-sun-mural',1,1),surface('tomb-sand',1,1),surface('tomb-limestone',1,1),tunnelApertures);
     world.add(tombScenery.root);
     mapVisuals.push(tombScenery.root);
     habitatSolids=tombScenery.solids;
   } else if (key==='station') {
-    stationScenery=createStationScenery(blockers,MOBILE,reducedMotion,layoutSeed,surface('kepler-panorama',1,1));
+    stationScenery=createStationScenery(blockers,MOBILE,reducedMotion,layoutSeed,surface('kepler-panorama',1,1),tunnelApertures);
     world.add(stationScenery.root);
     mapVisuals.push(stationScenery.root);
     habitatSolids=stationScenery.solids;
@@ -794,10 +797,12 @@ function buildSecretWall(map, blockers) {
   // the plan needs no measuring: it is the closing that moves it, and that is what
   // slideWall is for.
   const plan = planWall(map, blockers);
-  if (map==='crystal') habitat.setCaveFault(plan);
+  tunnelApertures.set(plan);
   if (!plan) return null;
   const mesh = createCrackedWall(map, { tint:MAPS[map].wallTint,
-    rockMap:map==='crystal' ? surface('crystal',1,1) : null });
+    rockMap:map==='cube' ? surface('cube-plate',1,1)
+      : ['reef','garden','crystal','ice'].includes(map) ? surface(map==='ice' ? 'ice-frost' : map,1,1)
+      : map==='tomb' ? surface('tomb-limestone',1,1) : null });
   mesh.place(plan);
   world.add(mesh.root);
   mapVisuals.push(mesh.root);
@@ -830,7 +835,7 @@ function openSecretWall(wall, announce = true) {
   if (!wall || wall.plan.open) return;
   wall.plan.open = true;
   wall.mesh.crumble();
-  if (wall.plan.map==='crystal') habitat.setCaveFault(wall.plan,true);
+  tunnelApertures.set(wall.plan);
   // Only a solo run has to grow its own cake. In a room the sim lays the item on
   // the board and every client hears about it the same way it hears about fruit.
   if (!race?.joined) growSecretCake(wall);
@@ -848,7 +853,7 @@ function sealSecretWall(wall) {
   wall.plan.open = false;
   wall.ride = null;
   wall.mesh.sealUp();
-  if (wall.plan.map==='crystal') habitat.setCaveFault(wall.plan);
+  tunnelApertures.set(wall.plan);
   removeSecretCake(wall);
   wall.nextAt = 0;
 }
@@ -877,12 +882,13 @@ function updateSecretSlide(dt) {
   const wall = soloWall;
   if (!wall || race?.joined || !wall.plan.open) return false;
   if (wall.ride) {
-    wall.ride.at += TUNNEL.speed * dt;
-    const ride = rideAt(wall.plan, wall.ride.at);
+    const ride=advanceTunnelRide(wall.plan,wall.ride,dt);
     state.position.copy(ride.position);
     state.direction.copy(ride.direction);
     if (ride.done) {
       wall.ride = null;
+      wall.exitUntil=runTime+dt+TUNNEL.exitGrace;
+      releaseAbility();
       showToast('Out of the far wall');
     }
     return true;
@@ -890,7 +896,7 @@ function updateSecretSlide(dt) {
   // The cake is in the way until it is eaten, and it is worth stopping for.
   if (wall.cake || !canEnterTunnel(wall.plan,state.position,state.direction)) return false;
   const { mouth } = wall.plan;
-  wall.ride = { at: 0 };
+  wall.ride = {progress:0,runout:0};
   sparks.burst(mouth, 'portal', 1.7);
   sound.cue('slide');
   showToast('The hole takes you · Slide across the habitat');
@@ -1481,6 +1487,7 @@ function dropBomb() {
 }
 
 function useAbility(ability) {
+  if (soloWall?.ride || raceRide) return;
   if (ability.id==='bomb') {dropBomb();return;}
   if (ability.id!=='portal') return;
   if (race?.joined) {
@@ -1567,7 +1574,8 @@ function updateSoloBomb(dt) {
     defeatPatrol(mine,blastPush);
     defeated++;
   }
-  const impact = blastHitsSnake(bomb,BOMB.radius,state.position,state.trail,state.length)
+  const impact = !soloWall?.ride && !(runTime<(soloWall?.exitUntil??0))
+    && blastHitsSnake(bomb,BOMB.radius,state.position,state.trail,state.length)
     ? bombDamage(state.length,score) : null;
   if (impact) {
     state.length-=impact.segments;
@@ -1677,7 +1685,7 @@ function updateSnake(dt, elapsed) {
   // fuel tanks: points and length burn together, and either one alone keeps the
   // power going until both run dry. Beam's tanks are twice as leaky as Boost's,
   // which is the price of a line that reaches fourteen metres.
-  const firing = abilityHeld() && (score > 0 || state.length > boostFloor);
+  const firing = !soloWall?.ride && abilityHeld() && (score > 0 || state.length > boostFloor);
   boostOn = ab?.id === 'boost' && firing;
   beamOn = ab?.id === 'beam' && firing;
   if (boostOn || beamOn) {
@@ -1710,6 +1718,7 @@ function updateSnake(dt, elapsed) {
     // the cut slides inward with its plates and the slide through it goes with them.
     if (soloWall && slideWall(soloWall.plan, half)) {
       soloWall.mesh.place(soloWall.plan);
+      if (soloWall.plan.open) tunnelApertures.set(soloWall.plan);
       if (soloWall.cake) soloWall.cake.position.copy(cakeSpot(soloWall.plan));
     }
     if (queuedSoloBomb) slideIntoCube(queuedSoloBomb,half-CUBE_BODY_CLEARANCE);
@@ -1755,7 +1764,7 @@ function updateSnake(dt, elapsed) {
     soloFrost.step(soloFrostTime,frostPlayers);
   }
   const last = state.trail[0];
-  if (last.distanceTo(state.position) >= SEGMENT_SPACING * 0.52) pushTrailSample(state.trail,state.position);
+  if (last.distanceTo(state.position) >= SEGMENT_SPACING * 0.52) pushTrailSample(state.trail,state.position,riding);
   if (half!==undefined && !riding) slideCubeTrail(state.trail,half);
   snakeRoot.position.copy(state.position);
   if (!race?.joined) { updateSoloBomb(dt); updateSecretWall(); }
@@ -1872,14 +1881,9 @@ function updateSnake(dt, elapsed) {
 
   chase(dt,half);
   updateBearing(dt);
+  const tunnelShelter=riding || time<(soloWall?.exitUntil??0);
   const obstacle = terrainHit(currentMap,obstacleMeshes,state.position,.42);
-  if (riding) {
-    // The tube runs through stone, so the wall it was cut out of cannot also be
-    // what kills a rider: inside a slide a snake is only ever caught by the things
-    // it can see coming, which is a patrol, or its own body.
-    if (updatePatrols(dt)) endRun(MAPS[currentMap].enemy.hit);
-    else if (hitsSelf()) endRun('Self collision');
-  }
+  if (riding) updatePatrols(dt);
   else if (outsideArena(currentMap,state.position,.45,half)) {
     if (cityScenery) animate.lastDraw=undefined;
     if (cubeScenery) {
@@ -1890,16 +1894,16 @@ function updateSnake(dt, elapsed) {
   }
   else if (obstacle === 'tree') endRun('Hit the oak');
   else if (obstacle) endRun('Terrain collision');
-  else if (movingHit?.(state.position,time)) {runTime+=dt;endRun(stationScenery ? 'Hit by a cargo shuttle' : 'Hit by traffic');}
-  else if (tombScenery && sunWardHit(state.position,runTime+dt)) {runTime+=dt;endRun('Swept up by a Sun Ward');}
-  else if (stationScenery?.hitLaser(laserFrom,state.position,runTime,time,laserApproach)) {
+  else if (!tunnelShelter && movingHit?.(state.position,time)) {runTime+=dt;endRun(stationScenery ? 'Hit by a cargo shuttle' : 'Hit by traffic');}
+  else if (!tunnelShelter && tombScenery && sunWardHit(state.position,runTime+dt)) {runTime+=dt;endRun('Swept up by a Sun Ward');}
+  else if (!tunnelShelter && stationScenery?.hitLaser(laserFrom,state.position,runTime,time,laserApproach)) {
     runTime=time;
     if (stationScenery.update(time,state.position)) sound.cue('station-zap');
     animate.lastDraw=undefined;
     endRun('Zapped by a security laser');
   }
-  else if (updatePatrols(dt)) endRun(MAPS[currentMap].enemy.hit);
-  else if (hitsSelf()) endRun('Self collision');
+  else if (updatePatrols(dt) && !tunnelShelter) endRun(MAPS[currentMap].enemy.hit);
+  else if (!tunnelShelter && hitsSelf()) endRun('Self collision');
   if (letterHunt && !gameOver) updateLetterHunt();
   if (!gameOver && !race?.joined) armSoloBomb();
 }
@@ -1922,10 +1926,11 @@ function hitsSelf() {
   return false;
 }
 
-function pushTrailSample(trail,point) {
+function pushTrailSample(trail,point,tunnel=false) {
   const sample=trail.pop().copy(point);
   sample.portalBreak=false;
   sample.portalGates=undefined;
+  sample.tunnel=tunnel;
   trail.unshift(sample);
 }
 
@@ -1944,11 +1949,11 @@ function chase(dt,cubeHalf=cubeScenery ? cubeState(arenaTime()).half : undefined
   // go with it: the tube runs outside the shell, so nothing that keeps a camera from
   // being pressed through a wall applies while the rider is inside one.
   const riding = Boolean(soloWall?.ride) || (race?.joined ? raceRide : false);
-  cameraOffset.copy(state.direction).multiplyScalar(riding ? -6.4 : -7.5);
-  cameraOffset.y += 2.9;
-  cameraOffset.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),1.9);
+  cameraOffset.copy(state.direction).multiplyScalar(riding ? -4.4 : -7.5);
+  cameraOffset.y += riding ? .78 : 2.9;
+  cameraOffset.addScaledVector(bodyRight.crossVectors(state.direction,bodyWorldUp).normalize(),riding ? .65 : 1.9);
   desiredCamera.copy(state.position).add(cameraOffset);
-  desiredCamera.lerpVectors(camera.position,desiredCamera,1-Math.exp(-dt*(riding ? 12 : 4.2)));
+  desiredCamera.lerpVectors(camera.position,desiredCamera,1-Math.exp(-dt*(riding ? 20 : 4.2)));
   if (movingHit && !riding) obstacleTime=arenaTime()+(race?.joined ? 0 : dt);
   if (!riding) cameraGuard.solve(camera,state.position,desiredCamera,currentMap,movingHit ? obstacleClipsCamera : undefined,cubeHalf);
   // A view must never end up inside or beyond the arena shell: snakes die hard
@@ -2740,7 +2745,10 @@ function removeRaceItem(id) {
 function drawRace(dt) {
   runTime+=dt;
   const half=cubeScenery ? cubeState(arenaTime()).half : undefined;
-  if (half!==undefined && soloWall && slideWall(soloWall.plan,half)) soloWall.mesh.place(soloWall.plan);
+  if (half!==undefined && soloWall && slideWall(soloWall.plan,half)) {
+    soloWall.mesh.place(soloWall.plan);
+    if (soloWall.plan.open) tunnelApertures.set(soloWall.plan);
+  }
   const alpha=1-Math.exp(-dt*22);
   for(const peer of peers.values()) {
     const {snake,head,root,geometry}=peer;
@@ -2957,7 +2965,7 @@ race=setupRooms({
       if(!peers.has(p.slot))peers.set(p.slot,makePeer(p.slot));
       const peer=peers.get(p.slot),snake=peer.snake;
       if (peer.life === p.life && snake.trail[0].distanceToSquared(peer.target) >= .32**2)
-        pushTrailSample(snake.trail,peer.target);
+        pushTrailSample(snake.trail,peer.target,peer.riding);
       peer.target.set(p.x,p.y,p.z);
       peer.facing.set(Math.sin(p.yaw)*Math.cos(p.pitch),Math.sin(p.pitch),-Math.cos(p.yaw)*Math.cos(p.pitch));
       if(peer.life!==p.life){
@@ -2971,9 +2979,10 @@ race=setupRooms({
         }
         snake.growthAt=-Infinity;
         peer.life=p.life;snake.position.copy(peer.target);snake.direction.copy(peer.facing);
-        const restored=p.portalTrail?.map(([x,y,z,gates])=>{
+        const restored=p.portalTrail?.map(([x,y,z,gates,tunnel])=>{
           const sample=new THREE.Vector3(x/100,y/100,z/100);
           if (gates) {sample.portalBreak=true;sample.portalGates=gates;}
+          if (tunnel) sample.tunnel=true;
           return sample;
         }) ?? [];
         if (restored.length) {

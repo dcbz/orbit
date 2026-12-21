@@ -7,7 +7,6 @@ import { floorY, roofY, wallR, IGLOO_EAVES, RADIUS, HEIGHT } from "./arena-shape
 import { iglooMaterial } from "./igloo.js";
 import { createSealPups } from "./seal-pups.js";
 import { PORTAL_DETAIL_LAYER, PORTAL_PREVIEW_LAYER } from "./portal-camera.js";
-import { createCaveFault } from "./wall-fracture.js";
 
 export { floorY, roofY, wallR, RADIUS, HEIGHT };
 
@@ -197,9 +196,8 @@ function glasshouse(preview=false) {
   );
 }
 
-export function createHabitat(scene, world, surface, mobile, textureLoader) {
+export function createHabitat(scene, world, surface, mobile, textureLoader, openings) {
   const clock = { value: 0 };
-  const caveFault = createCaveFault();
   let current, panorama, activeLayout, grass, seals;
   function rebuild(key, data, retiredMaterials) {
     const layout = key;
@@ -277,10 +275,10 @@ export function createHabitat(scene, world, surface, mobile, textureLoader) {
       const panel = new THREE.Mesh(panelGeometry(key, face, mobile), mat);
       panel.receiveShadow = key === "crystal";
       panel.castShadow = key === "crystal";
+      if (wall || (frost && roof)) openings.attach(mat,{cave:key==="crystal"});
       if (key === "crystal" && wall) {
-        caveFault.attach(mat);
         panel.customDepthMaterial = new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
-        caveFault.attach(panel.customDepthMaterial,true);
+        openings.attach(panel.customDepthMaterial);
       }
       current.add(panel);
       if (mobile) {
@@ -308,6 +306,7 @@ export function createHabitat(scene, world, surface, mobile, textureLoader) {
           side: THREE.BackSide,
         }),
       );
+      openings.attach(plinth.material);
       plinth.position.y = -9.65;
       current.add(plinth);
     }
@@ -315,7 +314,6 @@ export function createHabitat(scene, world, surface, mobile, textureLoader) {
   return {
     clock,
     rebuild,
-    setCaveFault: caveFault.set,
     update(t, cameraPosition) {
       clock.value = t;
       if (grass && cameraPosition) grass.update(cameraPosition);
