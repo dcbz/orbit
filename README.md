@@ -86,7 +86,7 @@ The room uses the host's currently selected solo arena, including its terrain la
 
 Choose **Bomber** under **Classes**, then press **Shift** or tap the arena away from the joystick to mark your head's current position. The bomb appears at that spot when your tail passes it. The five-second fuse and ten-second cooldown start when it appears. A blast defeats solo patrols and takes up to eight segments and 20 points from each snake it catches, including the Bomber.
 
-Look for a branching crack in the terrain. A bomb opens it and reveals a fruit cake worth 25 bonus segments, plus 1,000 points in solo and Deathsnake or 35 in Harvest Race before bonuses. Once someone takes the cake, fly toward the opening to ride a tunnel to the far side of the habitat.
+Look for a branching crack in the terrain. A bomb opens it and reveals a fruit cake worth 25 bonus segments, plus 1,000 points in solo and Deathsnake or 35 in Harvest Race before bonuses. Once someone takes the cake, fly toward either opening to ride to the other side. Riders can pass through each other inside the tunnel.
 
 Choose **Riftwalker** and aim at scenery with your snake's head. Press **Shift** or tap the arena away from the joystick to fire. Shots fly until they meet scenery, and a clear surface has enough room for a portal. Fire at two surfaces to link them and see through either opening. The first matches your snake's color and the second uses its complementary hue. Any snake can fly through and keep its speed. Further shots replace the portals in order. The pair stays open for 20 seconds after the last successful impact.
 

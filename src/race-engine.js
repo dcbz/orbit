@@ -38,7 +38,8 @@ import { STATION_BOUNDS, stationCargoHit, stationFruit, stationSlipstream } from
 import { createStationLasers } from "./station-lasers.js";
 import { addPortalSeam, advancePortalShot, createPortalPair, firePortal, portalCrossing, portalView, shrinkCubePortals } from "./portal-rules.js";
 import { CUBE_BODY_CLEARANCE, CUBE_FRUIT_CLEARANCE, cubeFruitSpot, cubeOpening, cubeState, slideCubeTrail, slideIntoCube } from "./cube-rules.js";
-import { TUNNEL, advanceTunnelRide, blastOpensWall, cakeSpot, canEnterTunnel, planWall, slideWall } from "./cracked-walls.js";
+import { TUNNEL, advanceTunnelRide, blastOpensWall, cakeSpot, planWall, slideWall,
+  tunnelEntrance, tunnelMouth } from "./cracked-walls.js";
 
 const dt = 1 / 30;
 const habitats = ["reef", "garden", "crystal", "ice", "city", "tomb", "station", "cube"];
@@ -60,8 +61,13 @@ function clearPull(map, blockers, item, player, length) {
   }
   return true;
 }
+function clearTunnelPartners(player) {
+  for (const partner of player.tunnelPartners ?? []) partner.tunnelPartners.delete(player);
+  player.tunnelPartners?.clear();
+}
 function home(p, opening) {
-  Object.assign(p, opening, { pitch:0, sx:0, sy:0, queuedBomb:null, portals:null, frostUntil:0 });
+  clearTunnelPartners(p);
+  Object.assign(p, opening, { pitch:0, sx:0, sy:0, queuedBomb:null, portals:null, frostUntil:0, tunnelExit:null });
   p.life++;
   seedTrail(p);
 }
@@ -407,6 +413,7 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       player.yaw = Math.atan2(ride.direction.x, -ride.direction.z);
       player.pitch = Math.asin(clamp(ride.direction.y, -1, 1));
       if (ride.done) {
+        player.tunnelExit=player.slide.wall;
         player.slide=null;
         player.grace=Math.ceil(TUNNEL.exitGrace/dt);
         Object.assign(player.previous,ride.position);
@@ -419,9 +426,16 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
       y:Math.sin(player.pitch), z:-Math.cos(player.yaw)*Math.cos(player.pitch) };
     for (const wall of walls) {
       // A cake in the mouth is a fruit to stop for, not a ride to take.
-      if (!wall.open || wall.cakeId !== null || !canEnterTunnel(wall,player,facing)) continue;
-      player.slide = {wall,progress:0,runout:0};
-      publish(room, "tunnel", { slot: player.slot, at: { ...wall.mouth } });
+      if (wall.cakeId !== null) continue;
+      const from=tunnelEntrance(wall,player,facing);
+      if (!from) continue;
+      player.slide = {wall,from,progress:0,runout:0};
+      for (const partner of room.players.values()) {
+        if (partner===player || (partner.slide?.wall!==wall && !(partner.grace && partner.tunnelExit===wall))) continue;
+        (player.tunnelPartners ??= new Set()).add(partner);
+        (partner.tunnelPartners ??= new Set()).add(player);
+      }
+      publish(room, "tunnel", {slot:player.slot,at:tunnelMouth(wall,from)});
       return;
     }
   }
@@ -993,7 +1007,9 @@ export function createRace(code, map, send, selectedMode, layoutSeed = 0) {
     },
     remove(socket) {
       const departed = room.players.get(socket);
-      if (!room.players.delete(socket) || !room.players.size) return;
+      if (!room.players.delete(socket)) return;
+      clearTunnelPartners(departed);
+      if (!room.players.size) return;
       if (![...room.players.values()].some((p) => p.slot === room.host))
         room.host = room.players.values().next().value.slot;
       if (mode === "deathsnake" && room.phase === "playing" && !room.countdown) {

@@ -54,7 +54,8 @@ import { createWardrobePreview } from './wardrobe-preview.js';
 import { createWardrobe, skinName, skinSwatch } from './wardrobe.js';
 import { createLetterHunt, createLetterRoute, LETTER_HUNTS, SNAKE_LETTERS } from './letter-hunt.js';
 import { createLetterPickups } from './letter-pickups.js';
-import { TUNNEL, advanceTunnelRide, blastOpensWall, cakeSpot, canEnterTunnel, createCrackedWall, planWall, slideWall } from './cracked-walls.js';
+import { TUNNEL, advanceTunnelRide, blastOpensWall, cakeSpot, createCrackedWall, planWall, slideWall,
+  tunnelEntrance, tunnelMouth } from './cracked-walls.js';
 import { createTunnelApertures } from './wall-fracture.js';
 import { createRenderQuality } from './render-quality.js';
 import { createImageAssets, textureURL } from './image-assets.js';
@@ -893,11 +894,11 @@ function updateSecretSlide(dt) {
     }
     return true;
   }
-  // The cake is in the way until it is eaten, and it is worth stopping for.
-  if (wall.cake || !canEnterTunnel(wall.plan,state.position,state.direction)) return false;
-  const { mouth } = wall.plan;
-  wall.ride = {progress:0,runout:0};
-  sparks.burst(mouth, 'portal', 1.7);
+  if (wall.cake) return false;
+  const from=tunnelEntrance(wall.plan,state.position,state.direction);
+  if (!from) return false;
+  wall.ride = {from,progress:0,runout:0};
+  sparks.burst(tunnelMouth(wall.plan,from),'portal',1.7);
   sound.cue('slide');
   showToast('The hole takes you · Slide across the habitat');
   return true;

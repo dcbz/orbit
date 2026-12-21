@@ -114,6 +114,7 @@ function surfacePoint(place, s, t, out, half) {
 }
 
 const mouthOf = (place, half) => surfacePoint(place,0,0,WALL.stand,half);
+export const tunnelMouth = (wall,side) => side==='entry' ? wall.mouth : mouthOf(wall.exit,wall.half);
 
 function exitLaneClear(map, blockers, exit, half) {
   for (let distance=0;distance<=TUNNEL.exitRun+2.5;distance+=.5) {
@@ -165,7 +166,7 @@ export function planWall(map, blockers, half) {
         ? { ...seat.in, y: seat.in.y + lift }
         : { ...seat.in, building: (seat.in.building + round) % houses, y: seat.in.y + lift };
       const entry = spot(map, entrySeat, seat.in.building === undefined ? step : 0, half);
-      if (!fits(map, blockers, entry, half)) continue;
+      if (!fits(map,blockers,entry,half)||!exitLaneClear(map,blockers,entry,half)) continue;
       // The far mouth is the authored swing between the two seats, applied to
       // wherever the entry ended up, plus a hop along the wall if that is buried.
       const swing = seat.out.bearing - seat.in.bearing;
@@ -226,10 +227,19 @@ export function cakeSpot(wall) {
   return wall.mouth;
 }
 
-export function canEnterTunnel(wall, position, direction) {
-  const x=wall.mouth.x-position.x, y=wall.mouth.y-position.y, z=wall.mouth.z-position.z;
-  const distance=Math.hypot(x,y,z);
-  return distance<=TUNNEL.catch && x*direction.x+y*direction.y+z*direction.z>.2*distance;
+export function tunnelEntrance(wall, position, direction) {
+  if (!wall.open) return null;
+  for (const side of ['entry','exit']) {
+    const mouth=tunnelMouth(wall,side);
+    const x=mouth.x-position.x, y=mouth.y-position.y, z=mouth.z-position.z;
+    const distance=Math.hypot(x,y,z);
+    if (distance>TUNNEL.catch) continue;
+    const normal=wall[side].normal;
+    const approach=distance>.01 ? (x*direction.x+y*direction.y+z*direction.z)/distance
+      : -(direction.x*normal.x+direction.z*normal.z);
+    if (approach>.2) return side;
+  }
+  return null;
 }
 
 /**
@@ -272,14 +282,15 @@ const bearingOf = place => place.bearing ?? Math.atan2(place.position.z, place.p
  * Where a rider is after `distance` metres of the slide: on the tube, facing along
  * it, and finished once the far mouth is behind them.
  */
-export function rideAt(wall, distance) {
+export function rideAt(wall, distance, reverse=false) {
   const curve = tunnelCurve(wall), length = curve.getLength();
-  const u = Math.min(1, Math.max(0, distance / length));
+  const progress=Math.min(1,Math.max(0,distance/length));
+  const u=reverse ? 1-progress : progress;
   const here = curve.getPointAt(u);
   const there = curve.getPointAt(Math.min(1, u + .01));
   const from = curve.getPointAt(Math.max(0, u - .01));
   return {
-    position: here, direction: there.sub(from).normalize(), length, done: distance >= length,
+    position:here, direction:there.sub(from).normalize().multiplyScalar(reverse?-1:1), length, done:distance>=length,
   };
 }
 
@@ -289,15 +300,17 @@ export function advanceTunnelRide(wall, ride, dt) {
   const length=tunnelCurve(wall).getLength();
   const travel=dt*TUNNEL.speed;
   const remaining=(1-ride.progress)*length;
+  const reverse=ride.from==='exit';
   if (travel<remaining) {
     ride.progress+=travel/length;
-    return rideAt(wall,ride.progress*length);
+    return rideAt(wall,ride.progress*length,reverse);
   }
   ride.progress=1;
   ride.runout=Math.min(TUNNEL.exitRun,ride.runout+(travel-remaining)/TUNNEL.speed*TUNNEL.exitSpeed);
+  const destination=reverse ? wall.entry : wall.exit;
   return {
-    position:surfacePoint(wall.exit,0,0,WALL.stand+ride.runout,wall.half),
-    direction:wall.exit.normal,
+    position:surfacePoint(destination,0,0,WALL.stand+ride.runout,wall.half),
+    direction:destination.normal,
     done:ride.runout>=TUNNEL.exitRun,
   };
 }

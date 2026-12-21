@@ -137,6 +137,15 @@ export function snakeContacts(players, selfCollision, attackers) {
     if (p.grace > 0) continue;
     for (const other of players) {
       if (other.grace > 0) continue;
+      // Two snakes can share an exit. Resume contact between them after
+      // both heads have cleared the other snake, including its trailing body.
+      if (p.tunnelPartners?.has(other)) {
+        if (!headsTouch(p,other) && !hitsBody(p,other) && !hitsBody(other,p)) {
+          p.tunnelPartners.delete(other);
+          other.tunnelPartners.delete(p);
+        }
+        continue;
+      }
       if (p !== other && headsTouch(p, other)) {
         hits.set(p.slot, "head-on");
         attackers?.delete(p.slot);
