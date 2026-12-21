@@ -335,19 +335,24 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
   const stone = new THREE.MeshStandardMaterial({
     color:tint, map:rockMap, vertexColors:true, roughness:.94, side:THREE.DoubleSide,
   });
+  const mouthLighting = new THREE.LineBasicMaterial({
+    color:map==='cube'||map==='tomb' ? 0xffc077 : 0x83dfea,
+    transparent:true, opacity:.5, depthWrite:false,
+  });
   const entrances = Array.from({length:2},()=>{
     const mesh = new THREE.Mesh(new THREE.BufferGeometry(),stone);
     mesh.name = 'Broken rock';
     mesh.visible = false;
     mesh.receiveShadow = cavern;
+    const guide=new THREE.LineSegments(new THREE.BufferGeometry(),mouthLighting);
+    guide.name='Tunnel mouth lights';
+    mesh.add(guide);
     root.add(mesh);
     return mesh;
   });
 
-  // The slide itself: a glass pipe laid through the rock, running outside the map
-  // and back in, so from anywhere in the habitat you can see where it goes, and
-  // from inside it you can see the whole habitat go past. The shell is clear, and
-  // the ribs are what make it read as glass rather than as a hole in the world.
+  // The rocky mouths and their guide lights belong to the arena. The glass
+  // outside the walls is visible from the rider's camera.
   const glass = new THREE.Mesh(
     new THREE.BufferGeometry(),
     new THREE.MeshBasicMaterial({
@@ -364,12 +369,13 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
     new THREE.BufferGeometry(),
     new THREE.LineBasicMaterial({ color:0x83e5ef, transparent:true, opacity:.64, depthWrite:false }));
   const carriage = new THREE.Group();
+  carriage.name='Tunnel glass';
   carriage.add(glass, ribs, rail);
   carriage.visible = false;
   ribs.material.userData.ownsMap = true;
   root.add(carriage);
 
-  let wall = null, open = false, tunnelHalf;
+  let wall = null, open = false, riding = false, tunnelHalf;
   const lay = plan => {
     tunnelHalf = plan.half;
     const route = tunnelCurve(plan);
@@ -411,6 +417,14 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
   function shapeEntrance(mesh, place) {
     mesh.geometry.dispose();
     mesh.geometry = rockMouth(place,wall.half);
+    const guide=mesh.children[0], points=[];
+    for (const side of [-1,1]) for (const depth of [-.18,-.72,-1.18,-2.40]) {
+      const point=surfacePoint(place,side*1.26,-1.78,depth,wall.half);
+      points.push(point.x,point.y,point.z);
+    }
+    guide.geometry.dispose();
+    guide.geometry=new THREE.BufferGeometry();
+    guide.geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
   }
   function shapeEntrances(plan) {
     shapeEntrance(entrances[0],plan.entry);
@@ -419,6 +433,12 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
   return {
     root,
     get open() { return open; },
+    saddled(on) {
+      if (on === riding) return;
+      riding = on;
+      carriage.visible = open && riding;
+      if (carriage.visible && wall.half!==tunnelHalf) lay(wall);
+    },
     place(plan) {
       wall = plan;
       if (seal && !open) putFracture(seal,plan.entry,plan.half);
@@ -426,7 +446,7 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
       shapeEntrances(plan);
       // The wall tracks every step. A fraction of a metre is enough before
       // rebuilding the much longer glass tube during a contraction.
-      if (Math.abs(plan.half-tunnelHalf) >= .18) lay(plan);
+      if (carriage.visible && Math.abs(plan.half-tunnelHalf)>=.18) lay(plan);
     },
     crumble() {
       if (open || !wall) return;
@@ -435,10 +455,11 @@ export function createCrackedWall(map, { tint=0x8f8878, rockMap=null }={}) {
       shapeEntrances(wall);
       for (const mesh of entrances) mesh.visible = true;
       lay(wall);
-      carriage.visible = true;
+      carriage.visible = open && riding;
     },
     sealUp() {
       open = false;
+      riding = false;
       if (seal) {
         putFracture(seal,wall.entry,wall.half);
         seal.visible = true;

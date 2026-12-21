@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { blockerAt, createArenaLayout, terrainHit } from "../src/arena-layout.js";
 import { outsideArena } from "../src/arena-shape.js";
 import {
-  TUNNEL, WALL, advanceTunnelRide, blastOpensWall, cakeSpot, planWall, rideAt, slideWall, tunnelCurve,
+  TUNNEL, WALL, advanceTunnelRide, blastOpensWall, cakeSpot, createCrackedWall, planWall, rideAt, slideWall, tunnelCurve,
 } from "../src/cracked-walls.js";
 import { cubeState } from "../src/cube-rules.js";
 import {
@@ -272,6 +272,28 @@ test("the empty hole is a slide across the habitat that anyone can ride", t => {
   assert.ok(wall.open, "the hole stays open for the rest of the round");
 });
 
+test("the slide carries a snake across every habitat and hands it back alive", t => {
+  for (const map of habitats) {
+    const { race, caster, place, advance, until, wall, facing, inFront, take, fly } =
+      secretRace(t, map);
+    const aimed = facing(wall.entry.normal);
+    take(wall);
+    place(caster, inFront(wall, 12), aimed);
+    assert.ok(until(() => caster.slide, 160, () => fly(caster, aimed)),
+      `${map}: coming at the hole takes the wheel`);
+    const life=caster.life;
+    const { length } = rideAt(wall, 0);
+    advance(Math.ceil(length / (TUNNEL.speed / 30)) + 30);
+    assert.equal(race.state.phase, "playing", `${map}: a hundred metres of tube is not a crash`);
+    assert.equal(caster.slide, null, `${map}: the ride ends by itself`);
+    assert.equal(caster.life,life,`${map}: the rider keeps their current life`);
+    const exit = mouthOf(wall.exit);
+    const away = Math.hypot(caster.x - exit.x, caster.y - exit.y, caster.z - exit.z);
+    assert.ok(away < 26, `${map}: out of the far wall, not into it (${away.toFixed(1)}m)`);
+    assert.ok(!outsideArena(map, caster, .1), `${map}: dropped in the open, not in the rock`);
+  }
+});
+
 test("the rival rides the same hole, so the secret is nobody's own", t => {
   const { rival, place, advance, last, until, wall, facing, inFront, take, fly } = secretRace(t);
   const aimed = facing(wall.entry.normal);
@@ -333,4 +355,35 @@ test("a cake bakes again every 1:30 and a new round puts the stone back", t => {
   assert.equal(wall.cakeId, null, "with nothing in the hole");
   assert.equal(race.state.items.find(item => item.kind === CAKE), undefined);
   assert.deepEqual(last(0, "frame").secrets, [0], "and every client is told the wall is shut again");
+});
+
+test("the glass is visible from the rider's camera while the openings stay in the arena", t => {
+  globalThis.document = {
+    createElement: () => ({
+      getContext: () => ({
+        fillRect() {}, beginPath() {}, closePath() {}, fill() {},
+        moveTo() {}, lineTo() {},
+        createLinearGradient: () => ({ addColorStop() {} }),
+      }),
+    }),
+  };
+  t.after(()=>delete globalThis.document);
+  const plan = planWall("city", createArenaLayout("city", 0).blockers);
+  const wall = createCrackedWall("city", { tint: 0x8f8878 });
+  const carriage = wall.root.getObjectByName("Tunnel glass");
+  assert.ok(carriage, "the slide carries its glass in its own group");
+
+  wall.place(plan);
+  assert.equal(carriage.visible, false, "standing and shut, the level is nothing but wall");
+  wall.crumble();
+  assert.ok(wall.open, "a blast beside it puts a hole in the stone");
+  assert.equal(carriage.visible, false, "and what shows is two mouths in rock, not a pipe");
+  wall.saddled(true);
+  assert.equal(carriage.visible, true, "a snake inside the slide sees the pipe it is in");
+  wall.saddled(false);
+  assert.equal(carriage.visible, false, "and it goes back out of the level when they are out");
+  assert.equal(wall.root.children.filter(child=>child.name==="Broken rock"&&child.visible).length,2);
+  wall.saddled(true);
+  wall.sealUp();
+  assert.equal(carriage.visible, false, "a new round takes the tube away with the stone");
 });

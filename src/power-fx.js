@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { EFFECTS } from './race-rules.js';
+import { EFFECTS, MAGNET_PULL } from './race-rules.js';
 import { softSprite } from './particles.js';
 
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
@@ -11,7 +11,8 @@ export function createPowerFx(world) {
   magnet.name = "Magnet effect";
   const rings = [];
   for (let i = 0; i < 3; i++) {
-    const geometry = new THREE.TorusGeometry(1, .016, 4, 64);
+    // Model the full radius so the wire stays thin as the ring expands.
+    const geometry = new THREE.TorusGeometry(MAGNET_PULL,.045,3,96);
     // Bake a standing wave into each ring: 5-7 lobes around the circle.
     const pos = geometry.attributes.position;
     for (let v = 0; v < pos.count; v++) {
@@ -102,7 +103,7 @@ export function createPowerFx(world) {
         magnet.quaternion.setFromUnitVectors(AXIS_Z, direction);
         for (const ring of rings) {
           const p = (t * .75 + ring.userData.offset) % 1;
-          const s = .8 + p * 6.2; // reaches the ~7 m suction radius
+          const s = THREE.MathUtils.lerp(.8 / MAGNET_PULL,1,p);
           ring.scale.set(s, s, 1);
           ring.rotation.z = t * ring.userData.spin;
           // Waver: opacity ripples along the expansion so the field "hums".
